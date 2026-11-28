@@ -134,18 +134,6 @@ esp_err_t outbox_delete_item(outbox_handle_t outbox, outbox_item_handle_t item_t
     return ESP_FAIL;
 }
 
-uint8_t *outbox_item_get_data(outbox_item_handle_t item,  size_t *len, uint16_t *msg_id, int *msg_type, int *qos)
-{
-    if (item) {
-        *len = item->len;
-        *msg_id = item->msg_id;
-        *msg_type = item->msg_type;
-        *qos = item->msg_qos;
-        return (uint8_t *)item->buffer;
-    }
-    return NULL;
-}
-
 esp_err_t outbox_delete(outbox_handle_t outbox, int msg_id, int msg_type)
 {
     if (outbox == NULL) { return ESP_FAIL; }
