@@ -200,19 +200,25 @@ void md5Step(uint32_t *buffer, uint32_t *input){
 
 
 void md5File(FILE *file, uint8_t *result){
-    void *input_buffer = malloc(1024);
+    if (file == NULL || result == NULL) {
+        return;
+    }
+
+    // Fixed-size stack buffer avoids a heap allocation for a tiny streaming workspace.
+    uint8_t input_buffer[1024];
     size_t input_size = 0;
 
     MD5Context ctx;
     md5Init(&ctx);
 
-    while((input_size = fread(input_buffer, 1, 1024, file)) > 0){
-        md5Update(&ctx, (uint8_t *)input_buffer, input_size);
+    while((input_size = fread(input_buffer, 1, sizeof(input_buffer), file)) > 0){
+        md5Update(&ctx, input_buffer, input_size);
+    }
+
+    if (ferror(file)) {
+        return;
     }
 
     md5Finalize(&ctx);
-
-    free(input_buffer);
-
     memcpy(result, ctx.digest, 16);
 }
