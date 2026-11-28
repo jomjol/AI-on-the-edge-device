@@ -75,14 +75,6 @@ static bool isSupportedFrameSize(int value)
     {
     case FRAMESIZE_QVGA:
     case FRAMESIZE_VGA:
-    case FRAMESIZE_SVGA:
-    case FRAMESIZE_XGA:
-    case FRAMESIZE_HD:
-    case FRAMESIZE_SXGA:
-    case FRAMESIZE_UXGA:
-    case FRAMESIZE_QXGA:
-    case FRAMESIZE_WQXGA:
-    case FRAMESIZE_QSXGA:
         return true;
     default:
         return false;
@@ -658,9 +650,14 @@ esp_err_t CCamera::SetZoomSize(const CameraSettings &settings)
     sensor_t *s = esp_camera_sensor_get();
     if (s == NULL) return ESP_FAIL;
 
-    if (!settings.ImageZoomEnabled)
+    // The ESP32 pipeline is deliberately limited to VGA output. Sensor-side
+    // windowing below performs zoom/cropping without creating larger RAM frames.
+    CameraSettings outputSettings = settings;
+    SetImageWidthHeightFromResolution(outputSettings);
+
+    if (!outputSettings.ImageZoomEnabled)
     {
-        return s->set_framesize(s, settings.ImageFrameSize) == 0 ? ESP_OK : ESP_FAIL;
+        return s->set_framesize(s, outputSettings.ImageFrameSize) == 0 ? ESP_OK : ESP_FAIL;
     }
 
     int frameSizeX = 0;
@@ -688,18 +685,18 @@ esp_err_t CCamera::SetZoomSize(const CameraSettings &settings)
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    const int zoomSize = min(maxZoom, max(0, settings.ImageZoomSize));
+    const int zoomSize = min(maxZoom, max(0, outputSettings.ImageZoomSize));
     const int zoomDelta = maxZoom - zoomSize;
-    int imageWidth = settings.ImageWidth;
-    int imageHeight = settings.ImageHeight;
-    int offsetX = settings.ImageZoomOffsetX;
-    int offsetY = settings.ImageZoomOffsetY;
+    int imageWidth = outputSettings.ImageWidth;
+    int imageHeight = outputSettings.ImageHeight;
+    int offsetX = outputSettings.ImageZoomOffsetX;
+    int offsetY = outputSettings.ImageZoomOffsetY;
 
-    SanitizeZoomParams(settings, zoomDelta, frameSizeX, frameSizeY,
+    SanitizeZoomParams(outputSettings, zoomDelta, frameSizeX, frameSizeY,
                        imageWidth, imageHeight, offsetX, offsetY);
     SetCamWindow(s, frameSizeX, frameSizeY, offsetX, offsetY,
-                 imageWidth, imageHeight, settings.ImageWidth, settings.ImageHeight,
-                 settings.ImageVflip);
+                 imageWidth, imageHeight, outputSettings.ImageWidth, outputSettings.ImageHeight,
+                 outputSettings.ImageVflip);
     return ESP_OK;
 }
 
@@ -1285,21 +1282,22 @@ void CCamera::SetImageWidthHeightFromResolution(CameraSettings &settings)
 {
     switch (settings.ImageFrameSize)
     {
-    case FRAMESIZE_QVGA:   settings.ImageWidth = 320;  settings.ImageHeight = 240;  break;
-    case FRAMESIZE_VGA:    settings.ImageWidth = 640;  settings.ImageHeight = 480;  break;
-    case FRAMESIZE_SVGA:   settings.ImageWidth = 800;  settings.ImageHeight = 600;  break;
-    case FRAMESIZE_XGA:    settings.ImageWidth = 1024; settings.ImageHeight = 768;  break;
-    case FRAMESIZE_HD:     settings.ImageWidth = 1280; settings.ImageHeight = 720;  break;
-    case FRAMESIZE_SXGA:   settings.ImageWidth = 1280; settings.ImageHeight = 1024; break;
-    case FRAMESIZE_UXGA:   settings.ImageWidth = 1600; settings.ImageHeight = 1200; break;
-    case FRAMESIZE_QXGA:   settings.ImageWidth = 2048; settings.ImageHeight = 1536; break;
-    case FRAMESIZE_WQXGA:  settings.ImageWidth = 2560; settings.ImageHeight = 1600; break;
-    case FRAMESIZE_QSXGA: settings.ImageWidth = 2560; settings.ImageHeight = 1920; break;
+    case FRAMESIZE_QVGA:
+        settings.ImageWidth = 320;
+        settings.ImageHeight = 240;
+        break;
+    case FRAMESIZE_VGA:
+        settings.ImageWidth = CAMERA_MAX_FRAME_WIDTH;
+        settings.ImageHeight = CAMERA_MAX_FRAME_HEIGHT;
+        break;
     default:
-        ESP_LOGW(TAG, "Unsupported frame size %d; falling back to VGA", static_cast<int>(settings.ImageFrameSize));
+        // Higher resolutions overload the ESP32 image-processing pipeline.
+        // Zoom is implemented by sensor-side windowing, while the output stays VGA.
+        ESP_LOGW(TAG, "Frame size %d exceeds the supported VGA limit; forcing VGA",
+                 static_cast<int>(settings.ImageFrameSize));
         settings.ImageFrameSize = FRAMESIZE_VGA;
-        settings.ImageWidth = 640;
-        settings.ImageHeight = 480;
+        settings.ImageWidth = CAMERA_MAX_FRAME_WIDTH;
+        settings.ImageHeight = CAMERA_MAX_FRAME_HEIGHT;
         break;
     }
 }
