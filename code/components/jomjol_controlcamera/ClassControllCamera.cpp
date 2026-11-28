@@ -399,7 +399,13 @@ esp_err_t CCamera::ApplySettings(CameraSettings &settings)
     recordError(s->set_raw_gma(s, settings.ImageRawGma));
     recordError(s->set_lenc(s, settings.ImageLenc));
     SetCamSharpness(settings.ImageAutoSharpness, settings.ImageSharpness);
-    recordError(s->set_denoise(s, settings.ImageDenoiseLevel));
+    // The OV2640 driver does not implement denoise control and its set_denoise()
+    // callback always returns -1, even when the requested level is zero. Treat
+    // this unsupported optional control as a no-op instead of aborting camera setup.
+    if (s->id.PID != OV2640_PID)
+    {
+        recordError(s->set_denoise(s, settings.ImageDenoiseLevel));
+    }
 
     const esp_err_t geometryResult = SetQualityZoomSize(settings);
     if (geometryResult != ESP_OK) return geometryResult;
