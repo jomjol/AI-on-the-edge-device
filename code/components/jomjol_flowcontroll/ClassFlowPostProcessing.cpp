@@ -696,6 +696,10 @@ void ClassFlowPostProcessing::InitNUMBERS() {
         NumberPost *_number = new (std::nothrow) NumberPost;
         if (_number == NULL) {
             LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Unable to allocate post-processing state for number " + name_numbers[_num]);
+            for (NumberPost* number : NUMBERS) {
+                delete number;
+            }
+            NUMBERS.clear();
             return;
         }
 
