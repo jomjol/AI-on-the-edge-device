@@ -454,7 +454,7 @@ bool mqtt_handler_set_prevalue(std::string _topic, char* _data, int _data_len)
         }
 
         cJSON_Delete(jsonData);
-        return updateOkay ? ESP_OK : ESP_FAIL;
+        return updateOkay;
     }
     else {
         LogFile.WriteToFile(ESP_LOG_WARN, TAG, "handler_set_prevalue: handler called, but no data received");
