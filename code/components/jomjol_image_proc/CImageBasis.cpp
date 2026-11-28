@@ -619,10 +619,12 @@ CImageBasis::CImageBasis(string _name, CImageBasis *_copyfrom)
     }
     if (name == "tmpImage" &&
         (_copyfrom->width > CAMERA_MAX_FRAME_WIDTH ||
-         _copyfrom->height > CAMERA_MAX_FRAME_HEIGHT)) {
+         _copyfrom->height > CAMERA_MAX_FRAME_HEIGHT ||
+         _copyfrom->channels != 3)) {
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG,
-            "CImageBasis-Copyfrom: tmpImage exceeds the VGA limit (" +
-            std::to_string(_copyfrom->width) + "x" + std::to_string(_copyfrom->height) + ")");
+            "CImageBasis-Copyfrom: tmpImage must be RGB and must not exceed the VGA limit (" +
+            std::to_string(_copyfrom->width) + "x" + std::to_string(_copyfrom->height) +
+            ", channels: " + std::to_string(_copyfrom->channels) + ")");
         return;
     }
     width = _copyfrom->width;
