@@ -20,4 +20,8 @@ void *malloc_psram_heap(std::string name, size_t size, uint32_t caps);
 void *realloc_psram_heap(std::string name, void *ptr, size_t size, uint32_t caps);
 void *calloc_psram_heap(std::string name, size_t n, size_t size, uint32_t caps);
 void free_psram_heap(std::string name, void *ptr);
+void *malloc_internal_heap(std::string name, size_t size, uint32_t caps = MALLOC_CAP_8BIT);
+void *realloc_internal_heap(std::string name, void *ptr, size_t size, uint32_t caps = MALLOC_CAP_8BIT);
+void *calloc_internal_heap(std::string name, size_t n, size_t size, uint32_t caps = MALLOC_CAP_8BIT);
+void free_internal_heap(std::string name, void *ptr);
 #endif // PSRAM_h
