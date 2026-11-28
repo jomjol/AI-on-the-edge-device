@@ -422,28 +422,33 @@ bool mqtt_handler_set_prevalue(std::string _topic, char* _data, int _data_len)
     //ESP_LOGD(TAG, "Handler called: topic %s, data %.*s", _topic.c_str(), _data_len, _data);
     //example: {"numbersname": "main", "value": 12345.1234567}
 
-    if (_data_len > 0) {    // Check if data length > 0
-        cJSON *jsonData = cJSON_Parse(_data);
+    if (_data != NULL && _data_len > 0) {
+        // MQTT event payloads are length-delimited and are not guaranteed to be NUL-terminated.
+        cJSON *jsonData = cJSON_ParseWithLength(_data, static_cast<size_t>(_data_len));
+        if (jsonData == NULL) {
+            LogFile.WriteToFile(ESP_LOG_WARN, TAG, "handler_set_prevalue: invalid JSON payload");
+            return ESP_FAIL;
+        }
+
         cJSON *numbersname = cJSON_GetObjectItemCaseSensitive(jsonData, "numbersname");
         cJSON *value = cJSON_GetObjectItemCaseSensitive(jsonData, "value");
+        bool updateOkay = false;
 
-        if (cJSON_IsString(numbersname) && (numbersname->valuestring != NULL)) {    // Check if numbersname is valid
-            if (cJSON_IsNumber(value)) {   // Check if value is a number
-                LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "handler_set_prevalue called: numbersname: " + std::string(numbersname->valuestring) + 
-                                                                                         ", value: " + std::to_string(value->valuedouble));
-                if (flowctrl.UpdatePrevalue(std::to_string(value->valuedouble), std::string(numbersname->valuestring), true)) {
-                    cJSON_Delete(jsonData);
-                    return ESP_OK;
-                }
-            }
-            else {
+        if (cJSON_IsString(numbersname) && numbersname->valuestring != NULL) {
+            if (cJSON_IsNumber(value)) {
+                LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "handler_set_prevalue called: numbersname: " + std::string(numbersname->valuestring) +
+                                                         ", value: " + std::to_string(value->valuedouble));
+                updateOkay = flowctrl.UpdatePrevalue(std::to_string(value->valuedouble),
+                                                     std::string(numbersname->valuestring), true);
+            } else {
                 LogFile.WriteToFile(ESP_LOG_WARN, TAG, "handler_set_prevalue: value not a valid number (\"value\": 12345.12345)");
             }
-        }
-        else {
+        } else {
             LogFile.WriteToFile(ESP_LOG_WARN, TAG, "handler_set_prevalue: numbersname not a valid string (\"numbersname\": \"main\")");
         }
+
         cJSON_Delete(jsonData);
+        return updateOkay ? ESP_OK : ESP_FAIL;
     }
     else {
         LogFile.WriteToFile(ESP_LOG_WARN, TAG, "handler_set_prevalue: handler called, but no data received");
