@@ -215,10 +215,6 @@ void md5File(FILE *file, uint8_t *result){
         md5Update(&ctx, input_buffer, input_size);
     }
 
-    if (ferror(file)) {
-        return;
-    }
-
     md5Finalize(&ctx);
     memcpy(result, ctx.digest, 16);
 }
