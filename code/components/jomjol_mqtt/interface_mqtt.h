@@ -24,6 +24,7 @@ bool getMQTTisConnected();
 void MQTTregisterConnectFunction(std::string name, std::function<void()> func);
 void MQTTunregisterConnectFunction(std::string name);
 void MQTTregisterSubscribeFunction(std::string topic, std::function<bool(std::string, char*, int)> func);
+void MQTTunregisterSubscribeFunction(std::string topic);
 void MQTTdestroySubscribeFunction();
 void MQTTconnected();
 
