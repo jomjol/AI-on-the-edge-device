@@ -35,7 +35,7 @@ protected:
     string ErsetzteN(string, double _prevalue);
     double checkDigitConsistency(double input, int _decilamshift, bool _isanalog, double _preValue);
 
-    void InitNUMBERS();
+    bool InitNUMBERS();
 	
     void handleDecimalSeparator(string _decsep, string _value);
     void handleMaxRateValue(string _decsep, string _value);
