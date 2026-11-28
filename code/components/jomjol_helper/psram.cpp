@@ -237,9 +237,14 @@ void psram_free_shared_stbi_memory(void *ptr) {
  * Memory used in Aligning Step
  *******************************************************************/
 void *psram_reserve_shared_tmp_image_memory(void) {
+    return psram_reserve_shared_tmp_image_memory(static_cast<size_t>(IMAGE_SIZE));
+}
+
+void *psram_reserve_shared_tmp_image_memory(size_t requiredSize) {
     size_t regionSize = 0;
-    if (!getSharedRegionSize(&regionSize) || static_cast<size_t>(IMAGE_SIZE) > regionSize) {
-        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "tmpImage does not fit in the reserved shared PSRAM region");
+    if (requiredSize == 0 || !getSharedRegionSize(&regionSize) || requiredSize > regionSize) {
+        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "tmpImage does not fit in the reserved shared PSRAM region (" +
+            std::to_string(requiredSize) + " bytes requested)");
         return nullptr;
     }
     SharedMemoryUser currentUser;
@@ -252,11 +257,12 @@ void *psram_reserve_shared_tmp_image_memory(void) {
     }
     portEXIT_CRITICAL(&sharedMemoryMux);
     if (result == nullptr) {
-        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Shared memory in PSRAM unavailable for tmpImage (owner: " +
+        LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Shared PSRAM unavailable for tmpImage (" +
+            std::to_string(requiredSize) + " bytes requested; owner: " +
             std::string(sharedMemoryUserName(currentUser)) + ")");
         return nullptr;
     }
-    LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Allocating tmpImage (" + std::to_string(IMAGE_SIZE) + " bytes, use shared memory in PSRAM)...");
+    LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Allocating tmpImage (" + std::to_string(requiredSize) + " bytes, shared PSRAM)...");
     return result;
 }
 
