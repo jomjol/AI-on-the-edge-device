@@ -285,7 +285,7 @@
 
             async function task() {
                 while (true) {
-                    if (durchlaufe > 10) {
+                    if (durchlaufe > 30) {
                         document.getElementById("overlay").style.display = "none";
                         firework.launch('Enhancing Image Contrast aborted, timeout!', 'danger', 5000);
                         return;
@@ -316,7 +316,7 @@
                         }
                         catch (error){}
 
-                        document.getElementById("overlaytext").innerHTML = "Device is busy, waiting until the Digitization Round got completed (this can take several minutes)...<br><br>Current step: " + xhttp.responseText;
+                        document.getElementById("overlaytext").innerHTML = "Device is busy, waiting for the current round to finish and the flow to pause...<br><br>Current step: " + xhttp.responseText;
                         console.log("Device is busy, waiting 5s then checking again...");
                         await sleep(5000);
                     }
@@ -478,7 +478,7 @@
 
             async function task() {
                 while (true) {
-                    if (durchlaufe > 10) {
+                    if (durchlaufe > 30) {
                         document.getElementById("overlay").style.display = "none";
                         firework.launch('Updating marker aborted, timeout!', 'danger', 5000);
                         return;
@@ -517,7 +517,7 @@
                         }
                         catch (error){}
 
-                        document.getElementById("overlaytext").innerHTML = "Device is busy, waiting until the Digitization Round got completed (this can take several minutes)...<br><br>Current step: " + xhttp.responseText;
+                        document.getElementById("overlaytext").innerHTML = "Device is busy, waiting for the current round to finish and the flow to pause...<br><br>Current step: " + xhttp.responseText;
                         console.log("Device is busy, waiting 5s then checking again...");
                         await sleep(5000);
                     }
