@@ -8,6 +8,11 @@
 #include "CAlignAndCutImage.h"
 #include "CFindTemplate.h"
 
+#ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#endif
+
 #include <string>
 
 using namespace std;
@@ -26,6 +31,10 @@ protected:
     std::string FileStoreRefAlignment;
     float SAD_criteria;
     bool ownsImageBasis;
+#ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
+    SemaphoreHandle_t AlgROIMutex;
+    bool PublishAlgROI(const ImageData *image);
+#endif
 
     void SetInitialParameter(void);
     bool LoadReferenceAlignmentValues(void);
@@ -35,6 +44,8 @@ public:
     CImageBasis *ImageBasis, *ImageTMP;
 #ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
     ImageData *AlgROI;
+    esp_err_t SendAlgROIToHTTP(httpd_req_t *req);
+    ImageData *GetAlgROICopy(void);
 #endif
 
     ClassFlowAlignment(std::vector<ClassFlow *> *lfc);
