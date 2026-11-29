@@ -365,7 +365,7 @@ void ClassFlowControll::InitFlow(std::string config)
         // printf("Name: %s\n", cfc->name().c_str());
 	    
         if (cfc) {
-            ESP_LOGE(TAG, "Start ReadParameter (%s)", line.c_str());
+            ESP_LOGI(TAG, "Start ReadParameter (%s)", line.c_str());
             cfc->ReadParameter(pFile, line);
         }
         else {
