@@ -34,7 +34,7 @@ class CFindTemplate : public CImageBasis
         int tpl_width, tpl_height, tpl_bpp;    
         CFindTemplate(std::string name, uint8_t* _rgb_image, int _channels, int _width, int _height, int _bpp) : CImageBasis(name, _rgb_image, _channels, _width, _height, _bpp) {};
 
-        bool FindTemplate(RefInfo *_ref);
+        bool FindTemplate(RefInfo *_ref, bool sourceIsStableSnapshot = false);
 
         bool CalculateSimularities(uint8_t* _rgb_tmpl, int _startx, int _starty, int &min, float &avg, int &max, float &SAD, float _SADold, float _SADcrit);
 };
