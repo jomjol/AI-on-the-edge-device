@@ -194,7 +194,9 @@
 /////////////////////////////////////////////
 #define MAX_MODEL_SIZE            (unsigned int)(1.3 * 1024 * 1024) // Space for the currently largest model (1.1 MB) + some spare
 #define TENSOR_ARENA_SIZE         800 * 1024 // Space for the Tensor Arena, (819200 Bytes)
-#define IMAGE_SIZE                640 * 480 * 3 // Space for a extracted image (921600 Bytes)
+#define CAMERA_MAX_FRAME_WIDTH    640
+#define CAMERA_MAX_FRAME_HEIGHT   480
+#define IMAGE_SIZE                (CAMERA_MAX_FRAME_WIDTH * CAMERA_MAX_FRAME_HEIGHT * 3) // VGA RGB buffer (921600 Bytes)
 /////////////////////////////////////////////
 ////      Conditionnal definitions       ////
 /////////////////////////////////////////////

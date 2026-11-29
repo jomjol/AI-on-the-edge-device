@@ -7,6 +7,7 @@
 
 #include <esp_http_server.h>
 #include <map>
+#include <string>
 #include "driver/gpio.h"
 
 #include "SmartLeds.h"
@@ -53,7 +54,7 @@ public:
 
 private:
     gpio_num_t _gpio;
-    const char* _name;
+    std::string _name;
     gpio_pin_mode_t _mode;
     gpio_int_type_t _interruptType;
     std::string _mqttTopic;

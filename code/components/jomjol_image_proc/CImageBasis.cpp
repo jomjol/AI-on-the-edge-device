@@ -242,18 +242,18 @@ esp_err_t CImageBasis::SendJPGtoHTTP(httpd_req_t *_req, const int quality)
     if (_req == nullptr || !ImageOkay()) return ESP_FAIL;
     SendJPGHTTP send;
     send.req = _req; send.res = ESP_OK; send.size = 0;
-    send.buf = static_cast<char*>(malloc_psram_heap("JPEG HTTP stream buffer", HTTP_BUFFER_SENT, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    send.buf = static_cast<char*>(malloc_internal_heap("JPEG HTTP stream buffer", HTTP_BUFFER_SENT, MALLOC_CAP_8BIT));
     if (send.buf == nullptr) return ESP_ERR_NO_MEM;
     uint8_t* image = RGBImageLock();
     if (image == nullptr) {
-        free_psram_heap("JPEG HTTP stream buffer", send.buf);
+        free_internal_heap("JPEG HTTP stream buffer", send.buf);
         return ESP_FAIL;
     }
     const int encoded = stbi_write_jpg_to_func(writejpgtohttphelp, &send, width, height, channels, image, quality);
     if (!encoded && send.res == ESP_OK) send.res = ESP_FAIL;
     flushJPGHTTPBuffer(&send);
     RGBImageRelease();
-    free_psram_heap("JPEG HTTP stream buffer", send.buf);
+    free_internal_heap("JPEG HTTP stream buffer", send.buf);
     return send.res;
 }
 
@@ -513,6 +513,19 @@ bool CImageBasis::LoadFromMemory(stbi_uc *_buffer, int len)
         return false;
     }
 
+    // tmpImage is used for camera frames. Inspect dimensions before decoding so
+    // an unexpected high-resolution JPEG cannot allocate a large temporary buffer.
+    if (name == "tmpImage") {
+        int inputWidth = 0, inputHeight = 0, inputChannels = 0;
+        if (!stbi_info_from_memory(_buffer, len, &inputWidth, &inputHeight, &inputChannels) ||
+            inputWidth <= 0 || inputHeight <= 0 ||
+            inputWidth > CAMERA_MAX_FRAME_WIDTH || inputHeight > CAMERA_MAX_FRAME_HEIGHT) {
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG,
+                "LoadFromMemory: tmpImage JPEG exceeds the VGA limit or has invalid dimensions");
+            return false;
+        }
+    }
+
     int newWidth = 0, newHeight = 0, sourceChannels = 0;
     uint8_t* decoded = stbi_load_from_memory(_buffer, len, &newWidth, &newHeight,
                                               &sourceChannels, STBI_rgb);
@@ -604,6 +617,16 @@ CImageBasis::CImageBasis(string _name, CImageBasis *_copyfrom)
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CImageBasis-Copyfrom: invalid source dimensions");
         return;
     }
+    if (name == "tmpImage" &&
+        (_copyfrom->width > CAMERA_MAX_FRAME_WIDTH ||
+         _copyfrom->height > CAMERA_MAX_FRAME_HEIGHT ||
+         _copyfrom->channels != 3)) {
+        LogFile.WriteToFile(ESP_LOG_ERROR, TAG,
+            "CImageBasis-Copyfrom: tmpImage must be RGB and must not exceed the VGA limit (" +
+            std::to_string(_copyfrom->width) + "x" + std::to_string(_copyfrom->height) +
+            ", channels: " + std::to_string(_copyfrom->channels) + ")");
+        return;
+    }
     width = _copyfrom->width;
     height = _copyfrom->height;
     channels = _copyfrom->channels;
@@ -620,7 +643,9 @@ CImageBasis::CImageBasis(string _name, CImageBasis *_copyfrom)
     }
 
     if (name == "tmpImage") {
-        rgb_image = static_cast<uint8_t*>(psram_reserve_shared_tmp_image_memory());
+        // tmpImage is an in-place VGA workspace. Do not silently add a second,
+        // larger PSRAM allocation when the shared workspace cannot be leased.
+        rgb_image = static_cast<uint8_t*>(psram_reserve_shared_tmp_image_memory(imageSize));
         ownsSharedTempImageLease = (rgb_image != NULL);
         memsize = (rgb_image != NULL) ? static_cast<int>(imageSize) : 0;
     } else {
