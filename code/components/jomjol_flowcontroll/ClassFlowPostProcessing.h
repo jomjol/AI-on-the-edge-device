@@ -35,7 +35,7 @@ protected:
     string ErsetzteN(string, double _prevalue);
     double checkDigitConsistency(double input, int _decilamshift, bool _isanalog, double _preValue);
 
-    void InitNUMBERS();
+    bool InitNUMBERS();
 	
     void handleDecimalSeparator(string _decsep, string _value);
     void handleMaxRateValue(string _decsep, string _value);
@@ -55,7 +55,7 @@ public:
     std::vector<NumberPost*> NUMBERS;
 
     ClassFlowPostProcessing(std::vector<ClassFlow*>* lfc, ClassFlowCNNGeneral *_analog, ClassFlowCNNGeneral *_digit);
-    virtual ~ClassFlowPostProcessing(){};
+    virtual ~ClassFlowPostProcessing();
     bool ReadParameter(FILE* pfile, string& aktparamgraph);
     bool doFlow(string time);
     string getReadout(int _number);
