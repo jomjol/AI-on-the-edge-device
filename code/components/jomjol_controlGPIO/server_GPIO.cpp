@@ -325,17 +325,20 @@ void GpioHandler::init()
         }
     }
 
-    for (std::map<gpio_num_t, GpioPin*>::iterator it = gpioMap->begin(); it != gpioMap->end(); ++it) {
-        if (!it->second->init(_eventQueue)) {
-            LogFile.WriteToFile(ESP_LOG_ERROR, TAG,
-                                "GPIO initialization failed for GPIO" + std::to_string(static_cast<int>(it->first)));
-            clear();
-            vSemaphoreDelete(_workerStopped);
-            _workerStopped = NULL;
-            vQueueDelete(_eventQueue);
-            _eventQueue = NULL;
-            _isEnabled = false;
-            return;
+    {
+        std::lock_guard<std::recursive_mutex> lock(_mapMutex);
+        for (std::map<gpio_num_t, GpioPin*>::iterator it = gpioMap->begin(); it != gpioMap->end(); ++it) {
+            if (!it->second->init(_eventQueue)) {
+                LogFile.WriteToFile(ESP_LOG_ERROR, TAG,
+                                    "GPIO initialization failed for GPIO" + std::to_string(static_cast<int>(it->first)));
+                clear();
+                vSemaphoreDelete(_workerStopped);
+                _workerStopped = NULL;
+                vQueueDelete(_eventQueue);
+                _eventQueue = NULL;
+                _isEnabled = false;
+                return;
+            }
         }
     }
 
