@@ -490,7 +490,6 @@ bool GpioHandler::readConfig()
         ESP_LOGD(TAG, "MAINTOPICMQTT found");
     }
 #endif // ENABLE_MQTT
-    bool registerISR = false;
     size_t acceptedUserChannels = 0U;
     while (configFile.getNextLine(&line, disabledLine, eof) && !configFile.isNewParagraph(line))
     {
@@ -564,9 +563,6 @@ bool GpioHandler::readConfig()
                 gpioExtLED = gpioNr;
             }
 
-            if (intType != GPIO_INTR_DISABLE) {
-                registerISR = true;
-            }
         }
         if (toUpper(splitted[0]) == "LEDNUMBERS")
         {
