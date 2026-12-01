@@ -876,7 +876,8 @@
 				return;
             }		
 			
-            param = getCamConfig();
+            ParseConfig();
+    param = getConfigParameters();
 			category = getConfigCategory();
 			
 			canvas.addEventListener('mousemove', mouseMove, false);			

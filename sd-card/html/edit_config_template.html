@@ -1755,7 +1755,8 @@ function LoadConfigNeu() {
         return;
     }
 	
-    param = getCamConfig();
+    ParseConfig();
+    param = getConfigParameters();
     category = getConfigCategory();
     InitIndivParameter();
 
@@ -3067,7 +3068,7 @@ window.GPIO_AVAILABLE_PINS = [];
         }
         mode.value = supportedModes[0].value;
 
-        // Match getCamConfig()'s fallback semantics for a GPIO entry that
+        // Match the standard configuration fallback semantics for a GPIO entry that
         // does not yet exist in config.ini: mark it found and populate every
         // field with a valid, explicit default before binding the controls.
         var gpioParameter = param.GPIO["IO" + pin];
