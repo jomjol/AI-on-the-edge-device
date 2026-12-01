@@ -41,12 +41,14 @@ is permanent and must be programmed separately by the owner after confirming
 the module's flash requirements. If the build changes to 4-bit SD mode, both
 DAT2 and DAT3 remain reserved.
 
-GPIO0, GPIO1, GPIO3, GPIO4, GPIO12 and all camera/SD/flash/memory pins are not
-general-purpose user pins. In particular:
+GPIO0, GPIO1, GPIO3, GPIO4 and all camera/active-SD/flash/memory pins are not
+general-purpose user pins. GPIO12 is a special conditional case: it is
+available only when VDD_SDIO is permanently forced to 3.3 V by eFuse. In
+particular:
 - GPIO0 is the camera XCLK and a boot-strapping pin.
 - GPIO1/GPIO3 are UART0 TX/RX.
 - GPIO4 is the board flash LED.
-- GPIO12 is DAT2/MTDI and is available only when VDD_SDIO is forced to 3.3 V by eFuse.
+- GPIO12 is DAT2/MTDI and remains reserved unless the fixed 3.3 V eFuse state is verified.
 - GPIO2, GPIO14 and GPIO15 belong to the active 1-bit SDMMC interface.
 - Camera, flash/PSRAM and board status LED pins remain reserved.
 
