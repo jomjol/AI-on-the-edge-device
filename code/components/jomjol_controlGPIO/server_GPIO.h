@@ -8,7 +8,6 @@
 #include <esp_http_server.h>
 #include <map>
 #include <string>
-#include <mutex>
 #include "driver/gpio.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
