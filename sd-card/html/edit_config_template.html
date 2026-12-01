@@ -3068,19 +3068,22 @@ window.GPIO_AVAILABLE_PINS = [];
         }
         mode.value = supportedModes[0].value;
 
-        // Match the standard configuration fallback semantics for a GPIO entry that
-        // does not yet exist in config.ini: mark it found and populate every
-        // field with a valid, explicit default before binding the controls.
+        // GPIO defaults depend on the active profile: the first supported mode
+        // can differ between pins and boards. Fill missing fields individually so
+        // partial legacy entries remain usable without changing their enabled state.
         var gpioParameter = param.GPIO["IO" + pin];
+        var gpioDefaults = [mode.value, "disabled", "10", "false", "false", "GPIO" + pin];
         if (!gpioParameter.found) {
             gpioParameter.found = true;
             gpioParameter.enabled = false;
-            gpioParameter.value1 = mode.value;
-            gpioParameter.value2 = "disabled";
-            gpioParameter.value3 = "10";
-            gpioParameter.value4 = "false";
-            gpioParameter.value5 = "false";
-            gpioParameter.value6 = "GPIO" + pin;
+        }
+        for (var gpioDefaultIndex = 0; gpioDefaultIndex < gpioDefaults.length; ++gpioDefaultIndex) {
+            var gpioValueName = "value" + (gpioDefaultIndex + 1);
+            if (gpioParameter[gpioValueName] === null ||
+                typeof gpioParameter[gpioValueName] === "undefined" ||
+                gpioParameter[gpioValueName] === "") {
+                gpioParameter[gpioValueName] = gpioDefaults[gpioDefaultIndex];
+            }
         }
 
         first.appendChild(labelCell);

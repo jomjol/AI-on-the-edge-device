@@ -91,6 +91,10 @@ function ParseConfig() {
     config_split = config_gesamt.split("\n");
     var aktline = 0;
 
+    // Rebuild parser state from the current config instead of retaining entries
+    // from a previous ParseConfig() call.
+    NUMBERS = new Array(0);
+    REFERENCES = new Array(0);
     param = new Object();
     category = new Object(); 
 
@@ -168,15 +172,17 @@ function ParseConfig() {
     category[catname]["enabled"] = false;
     category[catname]["found"] = false;
     param[catname] = new Object();
-    ParamAddValue(param, catname, "DecimalShift", 1, true, "0");
-    ParamAddValue(param, catname, "AnalogToDigitTransitionStart", 1, true, "9.2");
+    // These controls are optional in the UI and must not become checked just
+    // because a schema default exists.
+    ParamAddValue(param, catname, "DecimalShift", 1, true, "0", null, false);
+    ParamAddValue(param, catname, "AnalogToDigitTransitionStart", 1, true, "9.2", null, false);
     ParamAddValue(param, catname, "ContinuousLastDigit", 1, true, "false");
-    ParamAddValue(param, catname, "ChangeRateThreshold", 1, true, "2");
+    ParamAddValue(param, catname, "ChangeRateThreshold", 1, true, "2", null, false);
     // ParamAddValue(param, catname, "PreValueUse", 1, true, "true");
     ParamAddValue(param, catname, "PreValueUse");
     ParamAddValue(param, catname, "PreValueAgeStartup");
     ParamAddValue(param, catname, "AllowNegativeRates", 1, true, "false");
-    ParamAddValue(param, catname, "MaxRateValue", 1, true, "0.05");
+    ParamAddValue(param, catname, "MaxRateValue", 1, true, "0.05", null, false);
     ParamAddValue(param, catname, "MaxRateType", 1, true);
     ParamAddValue(param, catname, "ExtendedResolution", 1, true, "false");
     ParamAddValue(param, catname, "IgnoreLeadingNaN", 1, true, "false");
@@ -355,60 +361,102 @@ function ParseConfig() {
         param["System"]["RSSIThreshold"]["value1"] = "0";
     }
 
-    // Downward compatibility: Create ContinuousLastDigit for each number if not available.
-    // It has no enable checkbox, so a parameter missing in the config would stay locked in the UI.
-    for (var _num in NUMBERS) {
-        if (NUMBERS[_num]["PostProcessing"]["ContinuousLastDigit"]["found"] == false) {
-            NUMBERS[_num]["PostProcessing"]["ContinuousLastDigit"]["found"] = true;
-            NUMBERS[_num]["PostProcessing"]["ContinuousLastDigit"]["enabled"] = true;
-            NUMBERS[_num]["PostProcessing"]["ContinuousLastDigit"]["value1"] = "false";
+    // Apply defaults only to parameters that are absent from config.ini.
+    // Explicitly commented-out settings must stay disabled.
+    ApplyDeclaredParameterDefaults();
+}
+
+function GetParameterDefaultValue(_definition, _index) {
+    var _defaultValue = _definition["defaultValue"];
+
+    if (Array.isArray(_defaultValue)) {
+        _defaultValue = _defaultValue[_index];
+    }
+
+    if (_defaultValue === null || typeof _defaultValue === "undefined" || _defaultValue === "") {
+        return null;
+    }
+
+    return _defaultValue;
+}
+
+function HasParameterDefault(_definition) {
+    for (var j = 0; j < _definition["anzParam"]; ++j) {
+        if (GetParameterDefaultValue(_definition, j) !== null) {
+            return true;
         }
     }
 
-    // Apply declared defaults centrally after parsing config.ini.
+    return false;
+}
+
+function ApplyDeclaredParameterDefaults() {
     for (var defaultCategory in param) {
         for (var defaultName in param[defaultCategory]) {
             var definition = param[defaultCategory][defaultName];
-            if (definition["defaultValue"] === "") {
+            if (!HasParameterDefault(definition)) {
                 continue;
             }
 
             if (definition["Numbers"] === true) {
-                // For per-meter parameters, preserve explicit values (including
-                // commented-out ones) and fill only entries missing from config.ini.
-                for (var defaultNumber in NUMBERS) {
-                    var numberCategory = NUMBERS[defaultNumber][defaultCategory];
-                    var numberParameter = numberCategory ? numberCategory[defaultName] : null;
-                    if (numberParameter && !numberParameter["found"]) {
-                        numberParameter["found"] = true;
-                        numberParameter["enabled"] = true;
-                        for (var defaultIndex = 1; defaultIndex <= definition["anzParam"]; ++defaultIndex) {
-                            numberParameter["value" + defaultIndex] = definition["defaultValue"];
-                        }
+                // A config.ini "default.Parameter" line overrides schema defaults
+                // for meters that do not have their own explicit entry.
+                var sharedDefaultParameter = null;
+                for (var defaultNumber = 0; defaultNumber < NUMBERS.length; ++defaultNumber) {
+                    if (NUMBERS[defaultNumber]["name"] === "default") {
+                        var sharedCategory = NUMBERS[defaultNumber][defaultCategory];
+                        sharedDefaultParameter = sharedCategory ? sharedCategory[defaultName] : null;
+                        break;
                     }
                 }
-            } else {
-                // Preserve values already parsed; keep parameters with declared
-                // defaults active, matching the former camera-page behavior.
-                if (!definition["found"]) {
-                    definition["found"] = true;
-                    definition["value1"] = definition["defaultValue"];
+
+                for (var numberIndex = 0; numberIndex < NUMBERS.length; ++numberIndex) {
+                    var numberCategory = NUMBERS[numberIndex][defaultCategory];
+                    var numberParameter = numberCategory ? numberCategory[defaultName] : null;
+                    if (!numberParameter || numberParameter["found"]) {
+                        continue;
+                    }
+
+                    if (sharedDefaultParameter && sharedDefaultParameter["found"]) {
+                        numberParameter["enabled"] = sharedDefaultParameter["enabled"];
+                        for (var valueIndex = 1; valueIndex <= definition["anzParam"]; ++valueIndex) {
+                            var sharedValue = sharedDefaultParameter["value" + valueIndex];
+                            if (typeof sharedValue !== "undefined") {
+                                numberParameter["value" + valueIndex] = sharedValue;
+                            }
+                        }
+                    } else {
+                        numberParameter["enabled"] = definition["defaultEnabled"];
+                    }
+
+                    numberParameter["found"] = true;
                 }
-                definition["enabled"] = true;
+            } else if (!definition["found"]) {
+                definition["found"] = true;
+                definition["enabled"] = definition["defaultEnabled"];
             }
         }
     }
 }
 
-function ParamAddValue(param, _cat, _param, _anzParam = 1, _isNUMBER = false, _defaultValue = "", _checkRegExList = null) {
-    param[_cat][_param] = new Object(); 
+function ParamAddValue(param, _cat, _param, _anzParam = 1, _isNUMBER = false, _defaultValue = "", _checkRegExList = null, _defaultEnabled = true) {
+    param[_cat][_param] = new Object();
     param[_cat][_param]["found"] = false;
     param[_cat][_param]["enabled"] = false;
-    param[_cat][_param]["line"] = -1; 
+    param[_cat][_param]["line"] = -1;
     param[_cat][_param]["anzParam"] = _anzParam;
     param[_cat][_param]["defaultValue"] = _defaultValue;
+    param[_cat][_param]["defaultEnabled"] = _defaultEnabled;
     param[_cat][_param]["Numbers"] = _isNUMBER;
     param[_cat][_param].checkRegExList = _checkRegExList;
+
+    // Seed only declared defaults. Arrays support a different default per value slot.
+    for (var j = 1; j <= _anzParam; ++j) {
+        var defaultValue = GetParameterDefaultValue(param[_cat][_param], j - 1);
+        if (defaultValue !== null) {
+            param[_cat][_param]["value" + j] = defaultValue;
+        }
+    }
 };
 
 function ParseConfigParamAll(_aktline, _catname) {
@@ -467,8 +515,20 @@ function ParamExtractValueAll(_param, _linesplit, _catname, _aktline, _iscom) {
         }
         
         if (_AktPara.toUpperCase() == paramname.toUpperCase()) {
-            while (_linesplit.length <= _param[_catname][paramname]["anzParam"]) {
-                _linesplit.push("");
+            var definition = _param[_catname][paramname];
+            while (_linesplit.length <= definition["anzParam"]) {
+                var nextValueIndex = _linesplit.length - 1;
+                var nextDefaultValue = GetParameterDefaultValue(definition, nextValueIndex);
+                _linesplit.push(nextDefaultValue === null ? "" : nextDefaultValue);
+            }
+
+            // Fill empty interior slots as well as missing trailing values.
+            for (var defaultIndex = 1; defaultIndex <= definition["anzParam"]; ++defaultIndex) {
+                var fieldDefault = GetParameterDefaultValue(definition, defaultIndex - 1);
+                if ((_linesplit[defaultIndex] === "" || typeof _linesplit[defaultIndex] === "undefined") &&
+                    fieldDefault !== null) {
+                    _linesplit[defaultIndex] = fieldDefault;
+                }
             }
 
             _param[_catname][paramname]["found"] = true;
@@ -718,7 +778,16 @@ function getNUMBERS(_name, _type, _create = true) {
                     _ret[_cat][_param] = new Object();
                     _ret[_cat][_param]["found"] = false;
                     _ret[_cat][_param]["enabled"] = false;
-                    _ret[_cat][_param]["anzParam"] = param[_cat][_param]["anzParam"]; 
+                    _ret[_cat][_param]["anzParam"] = param[_cat][_param]["anzParam"];
+
+                    // Meter records may be created after the config's shared
+                    // "default.Parameter" line, so seed them from schema defaults.
+                    for (var defaultIndex = 1; defaultIndex <= param[_cat][_param]["anzParam"]; ++defaultIndex) {
+                        var defaultValue = GetParameterDefaultValue(param[_cat][_param], defaultIndex - 1);
+                        if (defaultValue !== null) {
+                            _ret[_cat][_param]["value" + defaultIndex] = defaultValue;
+                        }
+                    } 
                 }
             }
         }
