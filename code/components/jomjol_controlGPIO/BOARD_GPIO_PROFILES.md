@@ -66,10 +66,10 @@ restored GPIO12 for the LED chain and assigned camera D4 to GPIO47. Therefore
 the current mapping is **camera D4 = GPIO47** and **WS2812 = GPIO12**. Never
 reuse the earlier GPIO12 camera-D4 mapping.
 
-The current fork also selects Octal PSRAM in `sdkconfig.esp32s3-aleksei`.
-Consequently GPIO33-GPIO37 must be treated as memory-reserved, in addition
-to the camera, SDMMC, W5500, power-control, UART, USB/JTAG, strap and LED pins
-listed above. The board-specific profile added here deliberately exposes no
+The current fork selects Octal PSRAM in `sdkconfig.esp32s3-aleksei`
+and uses GPIO26-GPIO37 for flash/PSRAM connections in this module/build
+configuration. All of these pins are reserved, in addition to the camera,
+SDMMC, W5500, power-control, UART, USB/JTAG, strap and LED pins listed above. The board-specific profile added here deliberately exposes no
 general-purpose user GPIOs. The four-channel limit remains a maximum, not a
 promise that every board has four free pins.
 
