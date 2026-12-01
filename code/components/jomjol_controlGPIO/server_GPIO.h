@@ -97,7 +97,7 @@ private:
     std::string _configFile;
     httpd_handle_t _httpServer;
     std::map<gpio_num_t, GpioPin*> *gpioMap = NULL;
-    std::mutex _mapMutex;
+    std::recursive_mutex _mapMutex;
     QueueHandle_t _eventQueue = NULL;
     TaskHandle_t _workerTask = NULL;
     SemaphoreHandle_t _workerStopped = NULL;
