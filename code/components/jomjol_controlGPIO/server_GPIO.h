@@ -101,7 +101,6 @@ private:
     QueueHandle_t _eventQueue = NULL;
     TaskHandle_t _workerTask = NULL;
     SemaphoreHandle_t _workerStopped = NULL;
-    std::mutex _mapMutex;
     bool _isEnabled = false;
 
     int LEDNumbers = 2;
