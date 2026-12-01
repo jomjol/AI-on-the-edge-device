@@ -735,7 +735,6 @@ void GpioHandler::registerGpioUri()
 
 esp_err_t GpioHandler::handleHttpRequest(httpd_req_t *req)
 {
-    std::lock_guard<std::recursive_mutex> lock(_mapMutex);
     ESP_LOGD(TAG, "handleHttpRequest");
 
     char _query[200];
@@ -771,6 +770,8 @@ esp_err_t GpioHandler::handleHttpRequest(httpd_req_t *req)
             return ESP_OK;
         }
     }
+
+    std::lock_guard<std::recursive_mutex> lock(_mapMutex);
 
     if (gpioMap == NULL) {
         httpd_resp_sendstr(req, "GPIO handler not initialized");
