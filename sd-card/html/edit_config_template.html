@@ -3045,7 +3045,6 @@ window.GPIO_AVAILABLE_PINS = [];
         var left = document.createElement("td");
         left.className = "indent2";
         var text = document.createElement("span");
-        text.id = "GPIO_IO" + pin + "_text";
         text.className = "GPIO_IO" + pin + " GPIO_item";
         text.textContent = label;
         left.appendChild(text);
@@ -3061,7 +3060,7 @@ window.GPIO_AVAILABLE_PINS = [];
     function makeChannel(pin, caps) {
         var prefix = "GPIO_IO" + pin;
         var first = document.createElement("tr");
-        first.className = prefix + " GPIO_item expert";
+        first.className = prefix + " GPIO_item";
         var labelCell = document.createElement("td");
         labelCell.className = "indent1";
         var enabled = document.createElement("input");
