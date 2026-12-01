@@ -100,7 +100,6 @@ private:
     bool readConfig();
     void clear();
     
-    gpio_num_t resolvePinNr(uint8_t pinNr);
     gpio_pin_mode_t resolvePinMode(std::string input);
     gpio_int_type_t resolveIntType(std::string input);
 };
