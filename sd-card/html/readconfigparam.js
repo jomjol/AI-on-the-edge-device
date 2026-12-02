@@ -6,84 +6,51 @@ var ref = new Array(2);
 var NUMBERS = new Array(0);
 var REFERENCES = new Array(0);
 
-function getNUMBERSList() {
-    _domainname = getDomainname(); 
-    var namenumberslist = "";
+var editFlowListsCache = null;
 
+function getEditFlowLists() {
+    if (editFlowListsCache !== null) {
+        return editFlowListsCache;
+    }
+
+    editFlowListsCache = { numbers: "", data: "", tflite: "" };
     var xhttp = new XMLHttpRequest();
-	
-    xhttp.addEventListener('load', function(event) {
-        if (xhttp.status >= 200 && xhttp.status < 300) {
-            namenumberslist = xhttp.responseText;
-        } 
-        else {
-            console.warn(request.statusText, request.responseText);
-        }
-    });
 
     try {
-        url = _domainname + '/editflow?task=namenumbers';     
-        xhttp.open("GET", url, false);
+        xhttp.open("GET", getDomainname() + '/editflow?task=lists', false);
         xhttp.send();
-    } catch (error) {}
 
-    namenumberslist = namenumberslist.split("\t");
+        if (xhttp.status >= 200 && xhttp.status < 300) {
+            var response = JSON.parse(xhttp.responseText);
+            if (response && typeof response === "object") {
+                editFlowListsCache.numbers = typeof response.numbers === "string" ? response.numbers : "";
+                editFlowListsCache.data = typeof response.data === "string" ? response.data : "";
+                editFlowListsCache.tflite = typeof response.tflite === "string" ? response.tflite : "";
+            }
+        } else {
+            console.warn("Unable to load configuration lists:", xhttp.status, xhttp.statusText);
+        }
+    } catch (error) {
+        console.warn("Unable to load configuration lists:", error);
+    }
 
-    return namenumberslist;
+    return editFlowListsCache;
+}
+
+function getNUMBERSList() {
+    return getEditFlowLists().numbers.split("\\t");
 }
 
 function getDATAList() {
-    _domainname = getDomainname(); 
-    datalist = "";
-
-    var xhttp = new XMLHttpRequest();
-	
-    xhttp.addEventListener('load', function(event) {
-        if (xhttp.status >= 200 && xhttp.status < 300) {
-            datalist = xhttp.responseText;
-        } 
-        else {
-            console.warn(request.statusText, request.responseText);
-        }
-    });
-
-    try {
-        url = _domainname + '/editflow?task=data';     
-        xhttp.open("GET", url, false);
-        xhttp.send();
-    } catch (error) {}
-
-    datalist = datalist.split("\t");
+    var datalist = getEditFlowLists().data.split("\\t");
     datalist.pop();
     datalist.sort();
-
     return datalist;
 }
 
 function getTFLITEList() {
-    _domainname = getDomainname(); 
-    tflitelist = "";
-
-    var xhttp = new XMLHttpRequest();
-	
-    xhttp.addEventListener('load', function(event) {
-        if (xhttp.status >= 200 && xhttp.status < 300) {
-            tflitelist = xhttp.responseText;
-        } 
-        else {
-            console.warn(request.statusText, request.responseText);
-        }
-    });
-
-    try {
-        url = _domainname + '/editflow?task=tflite';
-        xhttp.open("GET", url, false);
-        xhttp.send();
-    } catch (error) {}
-
-    tflitelist = tflitelist.split("\t");
+    var tflitelist = getEditFlowLists().tflite.split("\\t");
     tflitelist.sort();
-
     return tflitelist;
 }
 
