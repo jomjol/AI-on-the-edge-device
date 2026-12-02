@@ -612,6 +612,8 @@ esp_err_t sysinfo_handler(httpd_req_t *req)
 
     // Keep the original /sysinfo fields and their string types for existing clients.
     json.appendStringField("firmware", libfive_git_version(), firstField);
+    json.appendStringField("firmwareVersion", getFwVersion().c_str(), firstField);
+    json.appendStringField("htmlVersion", getHTMLversion().c_str(), firstField);
     json.appendStringField("buildtime", build_time(), firstField);
     json.appendStringField("gitbranch", libfive_git_branch(), firstField);
     json.appendStringField("gittag", libfive_git_version(), firstField);
