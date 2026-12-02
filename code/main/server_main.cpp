@@ -60,17 +60,15 @@ public:
     void appendNumberField(const char *key, unsigned long long value, bool &firstField)
     {
         appendFieldPrefix(key, firstField);
+        appendUnsignedDecimal(value);
+    }
 
-        char number[24];
-        const int length = snprintf(number, sizeof(number), "%llu", value);
-        if (length > 0 && static_cast<size_t>(length) < sizeof(number))
-        {
-            appendBytes(number, static_cast<size_t>(length));
-        }
-        else
-        {
-            error = ESP_FAIL;
-        }
+    void appendUnsignedStringField(const char *key, unsigned long long value, bool &firstField)
+    {
+        appendFieldPrefix(key, firstField);
+        appendLiteral("\"");
+        appendUnsignedDecimal(value);
+        appendLiteral("\"");
     }
 
     void appendNullField(const char *key, bool &firstField)
@@ -135,6 +133,24 @@ private:
             {
                 flush();
             }
+        }
+    }
+
+    // Avoid printf's optional long-long format support in the ESP-IDF minimal libc.
+    void appendUnsignedDecimal(unsigned long long value)
+    {
+        char digits[20];
+        size_t length = 0;
+        do
+        {
+            digits[length++] = static_cast<char>('0' + (value % 10));
+            value /= 10;
+        } while (value != 0 && length < sizeof(digits));
+
+        while (length > 0 && error == ESP_OK)
+        {
+            const char digit = digits[--length];
+            appendBytes(&digit, 1);
         }
     }
 
@@ -587,10 +603,6 @@ esp_err_t sysinfo_handler(httpd_req_t *req)
     char cpuTemperature[16];
     snprintf(cpuTemperature, sizeof(cpuTemperature), "%d", (int)temperatureRead());
 
-    char freeHeap[24];
-    snprintf(freeHeap, sizeof(freeHeap), "%llu",
-             static_cast<unsigned long long>(heap.totalFree));
-
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     httpd_resp_set_type(req, "application/json");
 
@@ -608,7 +620,7 @@ esp_err_t sysinfo_handler(httpd_req_t *req)
     json.appendStringField("cputemp", cpuTemperature, firstField);
     json.appendStringField("hostname", hostname.c_str(), firstField);
     json.appendStringField("IPv4", ipAddress.c_str(), firstField);
-    json.appendStringField("freeHeapMem", freeHeap, firstField);
+    json.appendUnsignedStringField("freeHeapMem", heap.totalFree, firstField);
 
     // Additional fields consumed by info.html.
     json.appendStringField("starttime", starttime.c_str(), firstField);
