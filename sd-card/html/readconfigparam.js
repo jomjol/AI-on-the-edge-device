@@ -38,18 +38,18 @@ function getEditFlowLists() {
 }
 
 function getNUMBERSList() {
-    return getEditFlowLists().numbers.split("\\t");
+    return getEditFlowLists().numbers.split("\t");
 }
 
 function getDATAList() {
-    var datalist = getEditFlowLists().data.split("\\t");
+    var datalist = getEditFlowLists().data.split("\t");
     datalist.pop();
     datalist.sort();
     return datalist;
 }
 
 function getTFLITEList() {
-    var tflitelist = getEditFlowLists().tflite.split("\\t");
+    var tflitelist = getEditFlowLists().tflite.split("\t");
     tflitelist.sort();
     return tflitelist;
 }
