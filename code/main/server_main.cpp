@@ -151,7 +151,7 @@ private:
              *cursor != '\0' && error == ESP_OK;
              ++cursor)
         {
-            char escaped[6];
+            char escaped[7];
             size_t escapedLength = 1;
 
             switch (*cursor)
