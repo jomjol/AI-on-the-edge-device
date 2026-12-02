@@ -1860,12 +1860,6 @@ void register_server_main_flow_task_uri(httpd_handle_t server)
     camuri.user_ctx = (void *)"Light On";
     httpd_register_uri_handler(server, &camuri);
 
-    // Legacy API => New: "/setPreValue"
-    camuri.uri = "/setPreValue.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_prevalue);
-    camuri.user_ctx = (void *)"Prevalue";
-    httpd_register_uri_handler(server, &camuri);
-
     camuri.uri = "/setPreValue";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_prevalue);
     camuri.user_ctx = (void *)"Prevalue";
@@ -1886,30 +1880,13 @@ void register_server_main_flow_task_uri(httpd_handle_t server)
     camuri.user_ctx = (void *)"Flow Resume";
     httpd_register_uri_handler(server, &camuri);
 
-    camuri.uri = "/statusflow.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_statusflow);
-    camuri.user_ctx = (void *)"Light Off";
-    httpd_register_uri_handler(server, &camuri);
-
     camuri.uri = "/statusflow";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_statusflow);
     camuri.user_ctx = (void *)"Light Off";
     httpd_register_uri_handler(server, &camuri);
 
-    // Legacy API => New: "/cpu_temperature"
-    camuri.uri = "/cputemp.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_cputemp);
-    camuri.user_ctx = (void *)"Light Off";
-    httpd_register_uri_handler(server, &camuri);
-
     camuri.uri = "/cpu_temperature";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_cputemp);
-    camuri.user_ctx = (void *)"Light Off";
-    httpd_register_uri_handler(server, &camuri);
-
-    // Legacy API => New: "/rssi"
-    camuri.uri = "/rssi.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_rssi);
     camuri.user_ctx = (void *)"Light Off";
     httpd_register_uri_handler(server, &camuri);
 
@@ -1933,21 +1910,9 @@ void register_server_main_flow_task_uri(httpd_handle_t server)
     camuri.user_ctx = (void *)"EditFlow";
     httpd_register_uri_handler(server, &camuri);
 
-    // Legacy API => New: "/value"
-    camuri.uri = "/value.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_wasserzaehler);
-    camuri.user_ctx = (void *)"Value";
-    httpd_register_uri_handler(server, &camuri);
-
     camuri.uri = "/value";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_wasserzaehler);
     camuri.user_ctx = (void *)"Value";
-    httpd_register_uri_handler(server, &camuri);
-
-    // Legacy API => New: "/value"
-    camuri.uri = "/wasserzaehler.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_wasserzaehler);
-    camuri.user_ctx = (void *)"Wasserzaehler";
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/json";
