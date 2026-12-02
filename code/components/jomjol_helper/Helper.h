@@ -49,8 +49,35 @@ std::vector<std::string> ZerlegeZeile(std::string input, std::string delimiter =
 
 ///////////////////////////
 
+struct ESPHeapStats
+{
+    size_t totalFree;
+    size_t externalFree;
+    size_t externalLargestFreeBlock;
+    size_t externalMinFree;
+    size_t internalFree;
+    size_t internalLargestFreeBlock;
+    size_t internalMinFree;
+};
+
+ESPHeapStats getESPHeapStats();
 size_t getESPHeapSize();
 string getESPHeapInfo();
+
+struct SDCardDetails
+{
+    bool cardAvailable;
+    bool partitionAvailable;
+    std::string manufacturer;
+    std::string name;
+    std::string capacityMB;
+    std::string sectorSizeBytes;
+    std::string partitionSizeMB;
+    std::string partitionFreeMB;
+    std::string partitionAllocationSizeBytes;
+};
+
+SDCardDetails getSDCardDetails();
 
 /////////////////////////////
 string getSDCardPartitionSize();

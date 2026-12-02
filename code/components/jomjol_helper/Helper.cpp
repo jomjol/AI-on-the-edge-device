@@ -26,6 +26,8 @@ extern "C"
 #include <esp_log.h>
 #include <esp_mac.h>
 #include <esp_timer.h>
+#include <esp_heap_caps.h>
+#include <stdint.h>
 #include "../../include/defines.h"
 
 #include "ClassLogFile.h"
@@ -51,40 +53,41 @@ bool SDCardIsMMC;
 // #define DEBUG_DETAIL_ON
 
 /////////////////////////////////////////////////////////////////////////////////////////////
+ESPHeapStats getESPHeapStats()
+{
+    ESPHeapStats stats = {};
+    stats.totalFree = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    stats.externalFree = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    stats.internalFree = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+    stats.externalLargestFreeBlock = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    stats.internalLargestFreeBlock = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+    stats.externalMinFree = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    stats.internalMinFree = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+    return stats;
+}
+
 string getESPHeapInfo()
 {
-	string espInfoResultStr = "";
-	char aMsgBuf[80];
+    const ESPHeapStats stats = getESPHeapStats();
+    string espInfoResultStr;
+    char aMsgBuf[80];
 
-	size_t aFreeHeapSize = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    sprintf(aMsgBuf, "Heap Total: %ld", (long)stats.totalFree);
+    espInfoResultStr += string(aMsgBuf);
+    sprintf(aMsgBuf, " | SPI Free: %ld", (long)stats.externalFree);
+    espInfoResultStr += string(aMsgBuf);
+    sprintf(aMsgBuf, " | SPI Large Block:  %ld", (long)stats.externalLargestFreeBlock);
+    espInfoResultStr += string(aMsgBuf);
+    sprintf(aMsgBuf, " | SPI Min Free: %ld", (long)stats.externalMinFree);
+    espInfoResultStr += string(aMsgBuf);
+    sprintf(aMsgBuf, " | Int Free: %ld", (long)stats.internalFree);
+    espInfoResultStr += string(aMsgBuf);
+    sprintf(aMsgBuf, " | Int Large Block:  %ld", (long)stats.internalLargestFreeBlock);
+    espInfoResultStr += string(aMsgBuf);
+    sprintf(aMsgBuf, " | Int Min Free: %ld", (long)stats.internalMinFree);
+    espInfoResultStr += string(aMsgBuf);
 
-	size_t aFreeSPIHeapSize = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
-	size_t aFreeInternalHeapSize = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
-
-	size_t aHeapLargestFreeBlockSize = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
-	size_t aHeapIntLargestFreeBlockSize = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
-
-	size_t aMinFreeHeapSize = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
-	size_t aMinFreeInternalHeapSize = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
-
-	sprintf(aMsgBuf, "Heap Total: %ld", (long)aFreeHeapSize);
-	espInfoResultStr += string(aMsgBuf);
-
-	sprintf(aMsgBuf, " | SPI Free: %ld", (long)aFreeSPIHeapSize);
-	espInfoResultStr += string(aMsgBuf);
-	sprintf(aMsgBuf, " | SPI Large Block:  %ld", (long)aHeapLargestFreeBlockSize);
-	espInfoResultStr += string(aMsgBuf);
-	sprintf(aMsgBuf, " | SPI Min Free: %ld", (long)aMinFreeHeapSize);
-	espInfoResultStr += string(aMsgBuf);
-
-	sprintf(aMsgBuf, " | Int Free: %ld", (long)(aFreeInternalHeapSize));
-	espInfoResultStr += string(aMsgBuf);
-	sprintf(aMsgBuf, " | Int Large Block:  %ld", (long)aHeapIntLargestFreeBlockSize);
-	espInfoResultStr += string(aMsgBuf);
-	sprintf(aMsgBuf, " | Int Min Free: %ld", (long)(aMinFreeInternalHeapSize));
-	espInfoResultStr += string(aMsgBuf);
-
-	return espInfoResultStr;
+    return espInfoResultStr;
 }
 
 size_t getESPHeapSize()
@@ -172,6 +175,43 @@ string getSDCardSectorSize()
 	// ESP_LOGD(TAG, "SD Card Sector Size: %s bytes", std::to_string(SDCardSectorSize).c_str());
 
 	return std::to_string(SDCardSectorSize);
+}
+
+SDCardDetails getSDCardDetails()
+{
+    SDCardDetails details = {};
+
+    // SDCardCsd is populated by SaveSDCardInfo() after a card has been initialized.
+    if (SDCardCsd.sector_size == 0)
+    {
+        return details;
+    }
+
+    details.cardAvailable = true;
+    details.manufacturer = getSDCardManufacturer();
+    details.name.assign(SDCardCid.name, strnlen(SDCardCid.name, sizeof(SDCardCid.name)));
+    details.capacityMB = std::to_string(
+        (static_cast<uint64_t>(SDCardCsd.capacity) * SDCardCsd.sector_size) / (1024ULL * 1024ULL));
+    details.sectorSizeBytes = std::to_string(SDCardCsd.sector_size);
+
+    FATFS *fs = nullptr;
+    DWORD freeClusters = 0;
+    if (f_getfree("0:", &freeClusters, &fs) != FR_OK || fs == nullptr ||
+        fs->csize == 0 || fs->n_fatent < 2)
+    {
+        return details;
+    }
+
+    const uint64_t totalSectors = static_cast<uint64_t>(fs->n_fatent - 2) * fs->csize;
+    const uint64_t freeSectors = static_cast<uint64_t>(freeClusters) * fs->csize;
+    const uint64_t sectorSize = SDCardCsd.sector_size;
+
+    details.partitionSizeMB = std::to_string((totalSectors * sectorSize) / (1024ULL * 1024ULL));
+    details.partitionFreeMB = std::to_string((freeSectors * sectorSize) / (1024ULL * 1024ULL));
+    details.partitionAllocationSizeBytes = std::to_string(fs->ssize);
+    details.partitionAvailable = true;
+
+    return details;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////

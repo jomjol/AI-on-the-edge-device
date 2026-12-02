@@ -29,6 +29,49 @@ std::string starttime = "";
 
 static const char *TAG = "MAIN SERVER";
 
+static void appendJsonStringField(std::string &json, const char *key,
+                                  const std::string &value, bool &firstField)
+{
+    if (!firstField)
+    {
+        json.push_back(',');
+    }
+    firstField = false;
+
+    json.push_back('"');
+    json.append(key);
+    json.append("\":\"");
+
+    for (unsigned char ch : value)
+    {
+        switch (ch)
+        {
+        case '"':  json.append("\\\""); break;
+        case '\\': json.append("\\\\"); break;
+        case '\b': json.append("\\b"); break;
+        case '\f': json.append("\\f"); break;
+        case '\n': json.append("\\n"); break;
+        case '\r': json.append("\\r"); break;
+        case '\t': json.append("\\t"); break;
+        default:
+            if (ch < 0x20)
+            {
+                char escaped[7];
+                snprintf(escaped, sizeof(escaped), "\\u%04x", ch);
+                json.append(escaped);
+            }
+            else
+            {
+                json.push_back(static_cast<char>(ch));
+            }
+            break;
+        }
+    }
+
+    json.push_back('"');
+}
+
+
 /* An HTTP GET handler */
 esp_err_t info_get_handler(httpd_req_t *req)
 {
@@ -376,34 +419,69 @@ esp_err_t img_tmp_virtual_handler(httpd_req_t *req)
 
 esp_err_t sysinfo_handler(httpd_req_t *req)
 {
-    std::string zw;
-    std::string cputemp = std::to_string((int)temperatureRead());
-    std::string gitversion = libfive_git_version();
-    std::string buildtime = build_time();
-    std::string gitbranch = libfive_git_branch();
-    std::string gittag = libfive_git_version();
-    std::string gitrevision = libfive_git_revision();
-    std::string htmlversion = getHTMLversion();
-    char freeheapmem[11];
-    sprintf(freeheapmem, "%lu", (long) getESPHeapSize());
-    
-    zw = string("[{") + 
-        "\"firmware\": \"" + gitversion + "\"," +
-        "\"buildtime\": \"" + buildtime + "\"," +
-        "\"gitbranch\": \"" + gitbranch + "\"," +
-        "\"gittag\": \"" + gittag + "\"," +
-        "\"gitrevision\": \"" + gitrevision + "\"," +
-        "\"html\": \"" + htmlversion + "\"," +
-        "\"cputemp\": \"" + cputemp + "\"," +
-        "\"hostname\": \"" + *getHostname() + "\"," +
-        "\"IPv4\": \"" + *getIPAddress() + "\"," +
-        "\"freeHeapMem\": \"" + freeheapmem + "\"" +
-        "}]";
+    // Collect each group once. In particular, SD partition statistics share one f_getfree()
+    // call instead of performing three separate FATFS queries.
+    const ESPHeapStats heap = getESPHeapStats();
+    const SDCardDetails sdCard = getSDCardDetails();
 
+    esp_chip_info_t chipInfo = {};
+    esp_chip_info(&chipInfo);
+
+    const std::string *hostnameValue = getHostname();
+    const std::string *ipAddressValue = getIPAddress();
+    const std::string *ssidValue = getSSID();
+
+    const std::string hostname = hostnameValue ? *hostnameValue : std::string();
+    const std::string ipAddress = ipAddressValue ? *ipAddressValue : std::string();
+    const std::string ssid = ssidValue ? *ssidValue : std::string();
+
+    std::string json;
+    json.reserve(1400);
+    json.append("[{");
+    bool firstField = true;
+
+    // Keep the original /sysinfo keys and array/object envelope for existing clients.
+    appendJsonStringField(json, "firmware", libfive_git_version(), firstField);
+    appendJsonStringField(json, "buildtime", build_time(), firstField);
+    appendJsonStringField(json, "gitbranch", libfive_git_branch(), firstField);
+    appendJsonStringField(json, "gittag", libfive_git_version(), firstField);
+    appendJsonStringField(json, "gitrevision", libfive_git_revision(), firstField);
+    appendJsonStringField(json, "html", getHTMLversion(), firstField);
+    appendJsonStringField(json, "cputemp", std::to_string((int)temperatureRead()), firstField);
+    appendJsonStringField(json, "hostname", hostname, firstField);
+    appendJsonStringField(json, "IPv4", ipAddress, firstField);
+    appendJsonStringField(json, "freeHeapMem", std::to_string((unsigned long long)heap.totalFree), firstField);
+
+    // Additional fields used by info.html.
+    appendJsonStringField(json, "starttime", starttime, firstField);
+    appendJsonStringField(json, "uptime", getFormatedUptime(false), firstField);
+    appendJsonStringField(json, "SSID", ssid, firstField);
+
+    appendJsonStringField(json, "chipCores", std::to_string(chipInfo.cores), firstField);
+    appendJsonStringField(json, "chipRevision", std::to_string(chipInfo.revision), firstField);
+    appendJsonStringField(json, "chipFeatures", std::to_string(chipInfo.features), firstField);
+
+    appendJsonStringField(json, "sdCardManufacturer", sdCard.manufacturer, firstField);
+    appendJsonStringField(json, "sdCardName", sdCard.name, firstField);
+    appendJsonStringField(json, "sdCardCapacity", sdCard.capacityMB, firstField);
+    appendJsonStringField(json, "sdCardSectorSize", sdCard.sectorSizeBytes, firstField);
+    appendJsonStringField(json, "sdCardPartitionSize", sdCard.partitionSizeMB, firstField);
+    appendJsonStringField(json, "sdCardFreePartitionSpace", sdCard.partitionFreeMB, firstField);
+    appendJsonStringField(json, "sdCardPartitionAllocationSize", sdCard.partitionAllocationSizeBytes, firstField);
+
+    appendJsonStringField(json, "RAMTotalFree", std::to_string((unsigned long long)heap.totalFree), firstField);
+    appendJsonStringField(json, "ExtRAMFree", std::to_string((unsigned long long)heap.externalFree), firstField);
+    appendJsonStringField(json, "ExtRAMLargestFree", std::to_string((unsigned long long)heap.externalLargestFreeBlock), firstField);
+    appendJsonStringField(json, "ExtRAMMinFree", std::to_string((unsigned long long)heap.externalMinFree), firstField);
+    appendJsonStringField(json, "IntRAMFree", std::to_string((unsigned long long)heap.internalFree), firstField);
+    appendJsonStringField(json, "IntRAMLargestFree", std::to_string((unsigned long long)heap.internalLargestFreeBlock), firstField);
+    appendJsonStringField(json, "IntRAMMinFree", std::to_string((unsigned long long)heap.internalMinFree), firstField);
+
+    json.append("}]");
+
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_send(req, zw.c_str(), zw.length());
-
-    return ESP_OK;
+    return httpd_resp_send(req, json.c_str(), json.length());
 }
 
 
