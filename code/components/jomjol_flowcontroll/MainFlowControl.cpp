@@ -847,6 +847,12 @@ esp_err_t handler_editflow(httpd_req_t *req)
         }
     }
 
+    if (_task.compare("lists") == 0)
+    {
+        ESP_LOGD(TAG, "Get combined editflow lists");
+        return get_editflow_lists_file_handler(req);
+    }
+
     if (_task.compare("namenumbers") == 0)
     {
         ESP_LOGD(TAG, "Get NUMBER list");
