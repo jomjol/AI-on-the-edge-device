@@ -172,17 +172,17 @@ function ParseConfig() {
     category[catname]["enabled"] = false;
     category[catname]["found"] = false;
     param[catname] = new Object();
-    // These controls are optional in the UI and must not become checked just
-    // because a schema default exists.
-    ParamAddValue(param, catname, "DecimalShift", 1, true, "0", null, false);
-    ParamAddValue(param, catname, "AnalogToDigitTransitionStart", 1, true, "9.2", null, false);
+    // Missing values with declared defaults are displayed as active, usable
+    // settings. Only an explicit commented config.ini entry disables a setting.
+    ParamAddValue(param, catname, "DecimalShift", 1, true, "0");
+    ParamAddValue(param, catname, "AnalogToDigitTransitionStart", 1, true, "9.2");
     ParamAddValue(param, catname, "ContinuousLastDigit", 1, true, "false");
-    ParamAddValue(param, catname, "ChangeRateThreshold", 1, true, "2", null, false);
+    ParamAddValue(param, catname, "ChangeRateThreshold", 1, true, "2");
     // ParamAddValue(param, catname, "PreValueUse", 1, true, "true");
     ParamAddValue(param, catname, "PreValueUse");
     ParamAddValue(param, catname, "PreValueAgeStartup");
     ParamAddValue(param, catname, "AllowNegativeRates", 1, true, "false");
-    ParamAddValue(param, catname, "MaxRateValue", 1, true, "0.05", null, false);
+    ParamAddValue(param, catname, "MaxRateValue", 1, true, "0.05");
     ParamAddValue(param, catname, "MaxRateType", 1, true);
     ParamAddValue(param, catname, "ExtendedResolution", 1, true, "false");
     ParamAddValue(param, catname, "IgnoreLeadingNaN", 1, true, "false");
@@ -426,27 +426,26 @@ function ApplyDeclaredParameterDefaults() {
                             }
                         }
                     } else {
-                        numberParameter["enabled"] = definition["defaultEnabled"];
+                        numberParameter["enabled"] = true;
                     }
 
                     numberParameter["found"] = true;
                 }
             } else if (!definition["found"]) {
                 definition["found"] = true;
-                definition["enabled"] = definition["defaultEnabled"];
+                definition["enabled"] = true;
             }
         }
     }
 }
 
-function ParamAddValue(param, _cat, _param, _anzParam = 1, _isNUMBER = false, _defaultValue = "", _checkRegExList = null, _defaultEnabled = true) {
+function ParamAddValue(param, _cat, _param, _anzParam = 1, _isNUMBER = false, _defaultValue = "", _checkRegExList = null) {
     param[_cat][_param] = new Object();
     param[_cat][_param]["found"] = false;
     param[_cat][_param]["enabled"] = false;
     param[_cat][_param]["line"] = -1;
     param[_cat][_param]["anzParam"] = _anzParam;
     param[_cat][_param]["defaultValue"] = _defaultValue;
-    param[_cat][_param]["defaultEnabled"] = _defaultEnabled;
     param[_cat][_param]["Numbers"] = _isNUMBER;
     param[_cat][_param].checkRegExList = _checkRegExList;
 
