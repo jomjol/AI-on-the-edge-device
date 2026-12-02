@@ -191,11 +191,11 @@ esp_err_t get_editflow_lists_file_handler(httpd_req_t *req)
 
     std::string response;
     response.reserve(numbers.size() + data.size() + tflite.size() + 64);
-    response += "{\\"numbers\\":";
+    response += "{\"numbers\":";
     append_json_string(response, numbers);
-    response += ",\\"data\\":";
+    response += ",\"data\":";
     append_json_string(response, data);
-    response += ",\\"tflite\\":";
+    response += ",\"tflite\":";
     append_json_string(response, tflite);
     response += "}";
 
