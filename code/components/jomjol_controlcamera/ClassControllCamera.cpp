@@ -157,7 +157,8 @@ private:
     bool m_acquired;
 };
 
-// Owns one camera framebuffer and returns it exactly once on every exit path.
+// Serializes complete camera operations while the driver mutex is released
+// during image decoding, file I/O and network transmission.
 class ScopedCameraOperationLock
 {
 public:
