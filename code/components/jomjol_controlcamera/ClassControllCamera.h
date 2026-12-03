@@ -31,6 +31,7 @@ class CCamera
 {
 protected:
     SemaphoreHandle_t m_cameraMutex;
+    // Recursive outer lock for sensor configuration and framebuffer lifetime.
     SemaphoreHandle_t m_cameraOperationMutex;
     bool m_driverInitialized;
     bool m_temporarySettingsActive;
