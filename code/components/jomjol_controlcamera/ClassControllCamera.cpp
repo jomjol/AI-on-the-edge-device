@@ -414,7 +414,7 @@ int CCamera::SetLEDIntensity(int _intrel)
 
     LedIntensity = static_cast<int>(
         static_cast<float>(std::min(std::max(0, _intrel), 100)) / 100.0f * 8191.0f);
-    UpdateFlashOutputLocked();
+    if (m_manualFlashOn || m_captureFlashUsers > 0) UpdateFlashOutputLocked();
     ESP_LOGD(TAG, "Set led_intensity to %i of 8191", LedIntensity);
     return LedIntensity;
 }
@@ -515,6 +515,7 @@ esp_err_t CCamera::ApplySettings(CameraSettings &settings)
     if (geometryResult != ESP_OK) return geometryResult;
 
     LedIntensity = min(8191, max(0, settings.ImageLedIntensity));
+    if (m_manualFlashOn || m_captureFlashUsers > 0) UpdateFlashOutputLocked();
     vTaskDelay(pdMS_TO_TICKS(100));
     return firstError == 0 ? ESP_OK : ESP_FAIL;
 }
