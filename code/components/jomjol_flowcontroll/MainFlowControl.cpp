@@ -1775,8 +1775,15 @@ void task_autodoFlow(void *pvParameter)
 #ifdef DEBUG_DETAIL_ON
             ESP_LOGD(TAG, "Remove older log files");
 #endif
+            int64_t cleanupStartUs = esp_timer_get_time();
             LogFile.RemoveOldLogFile();
+            ESP_LOGI(TAG, "Timing RemoveOldLogFile: %lld ms",
+                     (long long)((esp_timer_get_time() - cleanupStartUs) / 1000));
+
+            cleanupStartUs = esp_timer_get_time();
             LogFile.RemoveOldDataLog();
+            ESP_LOGI(TAG, "Timing RemoveOldDataLog: %lld ms",
+                     (long long)((esp_timer_get_time() - cleanupStartUs) / 1000));
         }
 
         // Round finished -> Logfile
