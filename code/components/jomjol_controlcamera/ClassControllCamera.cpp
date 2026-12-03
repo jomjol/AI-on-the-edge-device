@@ -935,8 +935,9 @@ esp_err_t CCamera::CaptureToFile(std::string nm, int delay)
         vTaskDelay(pdMS_TO_TICKS(delay));
     }
 
-    camera_fb_t *warmup = esp_camera_fb_get();
-    if (warmup != NULL) esp_camera_fb_return(warmup);
+    {
+        ScopedCameraFrame warmupFrame(esp_camera_fb_get());
+    }
     camera_fb_t *fb = esp_camera_fb_get();
 
     if (!fb)
@@ -1057,8 +1058,9 @@ esp_err_t CCamera::CaptureToHTTP(httpd_req_t *req, int delay, bool previewCaptur
         vTaskDelay(pdMS_TO_TICKS(delay));
     }
 
-    camera_fb_t *warmup = esp_camera_fb_get();
-    if (warmup != NULL) esp_camera_fb_return(warmup);
+    {
+        ScopedCameraFrame warmupFrame(esp_camera_fb_get());
+    }
     camera_fb_t *fb = esp_camera_fb_get();
 
     if (!fb)
