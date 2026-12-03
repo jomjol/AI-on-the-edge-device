@@ -1200,15 +1200,21 @@ esp_err_t CCamera::CaptureToStream(httpd_req_t *req, bool FlashlightOn)
     if (res == ESP_OK)
     {
         ScopedSemaphoreLock warmupLease(m_framebufferMutex);
-        if (!warmupLease.acquired()) res = ESP_ERR_TIMEOUT;
-        ScopedCameraLock warmupLock(m_cameraMutex);
-        if (!warmupLock.acquired())
+        if (!warmupLease.acquired())
         {
             res = ESP_ERR_TIMEOUT;
         }
         else
         {
-            ScopedCameraFrame warmupFrame(esp_camera_fb_get());
+            ScopedCameraLock warmupLock(m_cameraMutex);
+            if (!warmupLock.acquired())
+            {
+                res = ESP_ERR_TIMEOUT;
+            }
+            else
+            {
+                ScopedCameraFrame warmupFrame(esp_camera_fb_get());
+            }
         }
     }
 
