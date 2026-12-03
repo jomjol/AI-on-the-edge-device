@@ -63,13 +63,18 @@ static void async_stream_worker(void *argument)
     if (stream != NULL)
     {
         const esp_err_t streamResult = Camera.CaptureToStream(stream->request, stream->flashlightOn);
-        if (streamResult != ESP_OK && stream->serverHandle != NULL && stream->socketFd >= 0)
+        const httpd_handle_t serverHandle = stream->serverHandle;
+        const int socketFd = stream->socketFd;
+
+        // Complete the async request before scheduling socket close. This keeps
+        // the request's internal session pointer valid while it is released.
+        httpd_req_async_handler_complete(stream->request);
+        if (streamResult != ESP_OK && serverHandle != NULL && socketFd >= 0)
         {
             // The original URI handler has already returned ESP_OK. Explicitly
             // close a broken stream session from the worker on send/capture errors.
-            httpd_sess_trigger_close(stream->serverHandle, stream->socketFd);
+            httpd_sess_trigger_close(serverHandle, socketFd);
         }
-        httpd_req_async_handler_complete(stream->request);
         delete stream;
     }
 
