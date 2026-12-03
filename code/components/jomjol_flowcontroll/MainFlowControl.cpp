@@ -1857,83 +1857,83 @@ void register_server_main_flow_task_uri(httpd_handle_t server)
 
     camuri.uri = "/doinit";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_init);
-    camuri.user_ctx = (void *)"Light On";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/setPreValue";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_prevalue);
-    camuri.user_ctx = (void *)"Prevalue";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/flow_start";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_flow_start);
-    camuri.user_ctx = (void *)"Flow Start";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/flow_pause";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_flow_pause);
-    camuri.user_ctx = (void *)"Flow Pause";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/flow_resume";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_flow_resume);
-    camuri.user_ctx = (void *)"Flow Resume";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/statusflow";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_statusflow);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/cpu_temperature";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_cputemp);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/rssi";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_rssi);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/date";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_current_date);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/uptime";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_uptime);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/editflow";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_editflow);
-    camuri.user_ctx = (void *)"EditFlow";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/value";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_wasserzaehler);
-    camuri.user_ctx = (void *)"Value";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/json";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_json);
-    camuri.user_ctx = (void *)"JSON";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/heap";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_get_heap);
-    camuri.user_ctx = (void *)"Heap";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/stream";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_stream);
-    camuri.user_ctx = (void *)"stream";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     /** will handle metrics requests */
     camuri.uri = "/metrics";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_openmetrics);
-    camuri.user_ctx = (void *)"metrics";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     /** when adding a new handler, make sure to increment the value for config.max_uri_handlers in `main/server_main.cpp` */
