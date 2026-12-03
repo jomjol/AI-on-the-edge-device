@@ -3,6 +3,7 @@
 #ifndef CLASSCONTROLLCAMERA_H
 #define CLASSCONTROLLCAMERA_H
 
+#include <stdint.h>
 #include <string>
 #include <vector>
 #include "freertos/FreeRTOS.h"
