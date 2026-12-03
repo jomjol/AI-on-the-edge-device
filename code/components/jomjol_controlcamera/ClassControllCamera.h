@@ -30,6 +30,7 @@ class CCamera
 {
 protected:
     SemaphoreHandle_t m_cameraMutex;
+    SemaphoreHandle_t m_framebufferMutex;
     bool m_driverInitialized;
     bool m_temporarySettingsActive;
     bool m_previewCapturePending;
