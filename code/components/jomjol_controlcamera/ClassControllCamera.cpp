@@ -131,6 +131,12 @@ static camera_config_t camera_config = {
     .sccb_i2c_port = 0,               // unused when the SCCB pins are configured above
 };
 
+typedef struct
+{
+    httpd_req_t *req;
+    size_t len;
+} jpg_chunking_t;
+
 // The camera driver and sensor register access are not safe to use concurrently.
 // Recursive locking allows public methods to safely call other locked methods.
 class ScopedCameraLock
@@ -157,124 +163,12 @@ private:
     bool m_acquired;
 };
 
-// Serializes complete camera operations while the driver mutex is released
-// during image decoding, file I/O and network transmission.
-class ScopedCameraOperationLock
-{
-public:
-    explicit ScopedCameraOperationLock(SemaphoreHandle_t mutex, TickType_t timeout = pdMS_TO_TICKS(5000))
-        : m_mutex(mutex),
-          m_acquired(mutex != NULL && xSemaphoreTakeRecursive(mutex, timeout) == pdTRUE)
-    {
-    }
-
-    ~ScopedCameraOperationLock()
-    {
-        release();
-    }
-
-    bool acquired() const { return m_acquired; }
-
-    void release()
-    {
-        if (m_acquired)
-        {
-            xSemaphoreGiveRecursive(m_mutex);
-            m_acquired = false;
-        }
-    }
-
-private:
-    SemaphoreHandle_t m_mutex;
-    bool m_acquired;
-};
-
-// Owns one camera framebuffer and returns it exactly once on every exit path.
-class ScopedCameraFrame
-{
-public:
-    ScopedCameraFrame(camera_fb_t *frame, SemaphoreHandle_t cameraMutex)
-        : m_frame(frame), m_cameraMutex(cameraMutex)
-    {
-    }
-
-    ~ScopedCameraFrame() { release(); }
-
-    ScopedCameraFrame(const ScopedCameraFrame &) = delete;
-    ScopedCameraFrame &operator=(const ScopedCameraFrame &) = delete;
-
-    camera_fb_t *get() const { return m_frame; }
-
-    void release()
-    {
-        if (m_frame == NULL) return;
-
-        // Frame return touches camera-driver state and must use the driver lock.
-        ScopedCameraLock cameraLock(m_cameraMutex, portMAX_DELAY);
-        if (!cameraLock.acquired())
-        {
-            ESP_LOGE(TAG, "Unable to lock camera driver to return framebuffer");
-            return;
-        }
-
-        esp_camera_fb_return(m_frame);
-        m_frame = NULL;
-    }
-
-private:
-    camera_fb_t *m_frame;
-    SemaphoreHandle_t m_cameraMutex;
-};
-
-class ScopedCameraCaptureIndicators
-{
-public:
-    ScopedCameraCaptureIndicators(CCamera &camera, bool statusLed, bool flashLed)
-        : m_camera(camera), m_statusLed(statusLed), m_flashLed(flashLed)
-    {
-        if (m_statusLed) m_camera.SetCaptureStatusLedActive(true);
-        if (m_flashLed) m_camera.SetCaptureFlashActive(true);
-    }
-
-    ~ScopedCameraCaptureIndicators()
-    {
-        release();
-    }
-
-    void release()
-    {
-        if (m_flashLed)
-        {
-            m_camera.SetCaptureFlashActive(false);
-            m_flashLed = false;
-        }
-        if (m_statusLed)
-        {
-            m_camera.SetCaptureStatusLedActive(false);
-            m_statusLed = false;
-        }
-    }
-
-    ScopedCameraCaptureIndicators(const ScopedCameraCaptureIndicators &) = delete;
-    ScopedCameraCaptureIndicators &operator=(const ScopedCameraCaptureIndicators &) = delete;
-
-private:
-    CCamera &m_camera;
-    bool m_statusLed;
-    bool m_flashLed;
-};
-
 CCamera::CCamera(void)
     : m_cameraMutex(xSemaphoreCreateRecursiveMutex()),
-      m_cameraOperationMutex(xSemaphoreCreateRecursiveMutex()),
       m_driverInitialized(false),
       m_temporarySettingsActive(false),
       m_previewCapturePending(false),
-      m_previewCaptureDelayMs(0),
-      m_captureFlashUsers(0),
-      m_captureStatusLedUsers(0),
-      m_manualFlashOn(false),
-      m_manualStatusLedOn(false)
+      m_previewCaptureDelayMs(0)
 {
 #ifdef DEBUG_DETAIL_ON
     ESP_LOGD(TAG, "CreateClassCamera");
@@ -283,11 +177,7 @@ CCamera::CCamera(void)
     CCstatus.ImageQuality = camera_config.jpeg_quality;
     CCstatus.ImageFrameSize = camera_config.frame_size;
     CCstatus.CamXclkFreqMhz = xclk;
-    // The global camera object can be constructed before task scheduling is
-    // fully available. Initialize the PWM value without taking its runtime mutexes.
-    LedIntensity = static_cast<int>(
-        static_cast<float>(std::min(std::max(0, LedIntensity), 100)) / 100.0f * 8191.0f);
-    CCstatus.ImageLedIntensity = LedIntensity;
+    CCstatus.ImageLedIntensity = SetLEDIntensity(LedIntensity);
     CCstatus.WaitBeforePicture = 2;
     SetImageWidthHeightFromResolution(CCstatus);
 
@@ -296,9 +186,6 @@ CCamera::CCamera(void)
 
 esp_err_t CCamera::InitCam(void)
 {
-    // Driver teardown/reinitialization must not invalidate a leased framebuffer.
-    ScopedCameraOperationLock frameLease(m_cameraOperationMutex);
-    if (!frameLease.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -377,8 +264,6 @@ esp_err_t CCamera::InitCam(void)
 
 bool CCamera::testCamera(void)
 {
-    ScopedCameraOperationLock frameLease(m_cameraOperationMutex);
-    if (!frameLease.acquired()) return false;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -386,13 +271,14 @@ bool CCamera::testCamera(void)
         return false;
     }
 
-    ScopedCameraFrame frame(esp_camera_fb_get(), m_cameraMutex);
-    if (frame.get() == NULL)
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (fb == NULL)
     {
         ESP_LOGW(TAG, "testCamera: framebuffer capture failed");
         return false;
     }
 
+    esp_camera_fb_return(fb);
     return true;
 }
 
@@ -428,30 +314,20 @@ void CCamera::ledc_init(void)
 
 int CCamera::SetLEDIntensity(int _intrel)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return LedIntensity;
-    ScopedCameraLock cameraLock(m_cameraMutex);
-    if (!cameraLock.acquired()) return LedIntensity;
-
-    LedIntensity = static_cast<int>(
-        static_cast<float>(std::min(std::max(0, _intrel), 100)) / 100.0f * 8191.0f);
-    if (m_manualFlashOn || m_captureFlashUsers > 0) UpdateFlashOutputLocked();
-    ESP_LOGD(TAG, "Set led_intensity to %i of 8191", LedIntensity);
-    return LedIntensity;
+    // CCstatus.ImageLedIntensity = (int)(std::min(std::max((float)0, _intrel), (float)100) / 100 * 8191)
+    Camera.LedIntensity = (int)((float)(std::min(std::max(0, _intrel), 100)) / 100 * 8191);
+    ESP_LOGD(TAG, "Set led_intensity to %i of 8191", Camera.LedIntensity);
+    return Camera.LedIntensity;
 }
 
 bool CCamera::getCameraInitSuccessful(void)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return false;
     ScopedCameraLock cameraLock(m_cameraMutex);
     return cameraLock.acquired() && CCstatus.CameraInitSuccessful;
 }
 
 esp_err_t CCamera::setSensorDatenFromCCstatus(void)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired()) return ESP_ERR_TIMEOUT;
     const esp_err_t result = ApplySettings(CCstatus);
@@ -466,8 +342,6 @@ esp_err_t CCamera::setSensorDatenFromCCstatus(void)
 
 esp_err_t CCamera::ApplySettings(CameraSettings &settings)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -536,15 +410,12 @@ esp_err_t CCamera::ApplySettings(CameraSettings &settings)
     if (geometryResult != ESP_OK) return geometryResult;
 
     LedIntensity = min(8191, max(0, settings.ImageLedIntensity));
-    if (m_manualFlashOn || m_captureFlashUsers > 0) UpdateFlashOutputLocked();
     vTaskDelay(pdMS_TO_TICKS(100));
     return firstError == 0 ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t CCamera::ApplyPreviewSettings(const CameraSettings &settings)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired()) return ESP_ERR_TIMEOUT;
     CameraSettings previewSettings = settings;
@@ -568,8 +439,6 @@ esp_err_t CCamera::ApplyPreviewSettings(const CameraSettings &settings)
 
 esp_err_t CCamera::RestoreCommittedSettingsIfNeeded(void)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired()) return ESP_ERR_TIMEOUT;
     if (!m_temporarySettingsActive) return ESP_OK;
@@ -585,8 +454,6 @@ esp_err_t CCamera::RestoreCommittedSettingsIfNeeded(void)
 
 esp_err_t CCamera::getSensorDatenToCCstatus(void)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -649,8 +516,6 @@ esp_err_t CCamera::getSensorDatenToCCstatus(void)
 // on the OV5640, gainceiling must be set with the real value (x2>>>gainceilingLevel = 2, .... x128>>>gainceilingLevel = 128)
 int CCamera::SetCamGainceiling(sensor_t *s, gainceiling_t gainceilingLevel)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -674,8 +539,6 @@ int CCamera::SetCamGainceiling(sensor_t *s, gainceiling_t gainceilingLevel)
 
 void CCamera::SetCamSharpness(bool autoSharpnessEnabled, int sharpnessLevel)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -723,8 +586,6 @@ void CCamera::SetCamSharpness(bool autoSharpnessEnabled, int sharpnessLevel)
 
 void CCamera::SetCamSpecialEffect(sensor_t *s, int specialEffect)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -746,8 +607,6 @@ void CCamera::SetCamSpecialEffect(sensor_t *s, int specialEffect)
 
 void CCamera::SetCamContrastBrightness(sensor_t *s, int _contrast, int _brightness)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -790,8 +649,6 @@ void CCamera::SanitizeZoomParams(const CameraSettings &settings, int imageSize,
 
 esp_err_t CCamera::SetZoomSize(const CameraSettings &settings)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired()) return ESP_ERR_TIMEOUT;
 
@@ -850,8 +707,6 @@ esp_err_t CCamera::SetZoomSize(const CameraSettings &settings)
 
 esp_err_t CCamera::SetQualityZoomSize(CameraSettings &settings)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired()) return ESP_ERR_TIMEOUT;
 
@@ -873,8 +728,6 @@ esp_err_t CCamera::SetQualityZoomSize(CameraSettings &settings)
 
 void CCamera::SetCamWindow(sensor_t *s, int frameSizeX, int frameSizeY, int xOffset, int yOffset, int xTotal, int yTotal, int xOutput, int yOutput, int imageVflip)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -905,20 +758,37 @@ void CCamera::SetCamWindow(sensor_t *s, int frameSizeX, int frameSizeY, int xOff
     }
 }
 
-esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
+static size_t jpg_encode_stream(void *arg, size_t index, const void *data, size_t len)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired())
+    jpg_chunking_t *j = (jpg_chunking_t *)arg;
+
+    if (!index)
     {
-        ESP_LOGW(TAG, "CaptureToBasisImage: camera operation lock unavailable");
-        return ESP_ERR_TIMEOUT;
+        j->len = 0;
     }
 
+    if (httpd_resp_send_chunk(j->req, (const char *)data, len) != ESP_OK)
+    {
+        return 0;
+    }
+
+    j->len += len;
+
+    return len;
+}
+
+esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
+{
+    ScopedCameraLock cameraLock(m_cameraMutex);
+    if (!cameraLock.acquired())
+    {
+        ESP_LOGW(TAG, "CaptureToBasisImage: camera mutex unavailable");
+        return ESP_ERR_TIMEOUT;
+    }
     const esp_err_t restoreResult = RestoreCommittedSettingsIfNeeded();
     if (restoreResult != ESP_OK) return restoreResult;
 
-    if (_Image == NULL || !_Image->ImageOkay())
-    {
+    if (_Image == NULL || !_Image->ImageOkay()) {
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToBasisImage: target image is unavailable");
         return ESP_FAIL;
     }
@@ -927,35 +797,31 @@ esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
     LogFile.WriteHeapInfo("CaptureToBasisImage - Start");
 #endif
 
-    ScopedCameraCaptureIndicators indicators(*this, true, delay > 0);
-    if (delay > 0) vTaskDelay(pdMS_TO_TICKS(delay));
-
-    camera_fb_t *fb = NULL;
-    {
-        ScopedCameraLock cameraLock(m_cameraMutex);
-        if (!cameraLock.acquired()) return ESP_ERR_TIMEOUT;
-
-        {
-            ScopedCameraFrame warmupFrame(esp_camera_fb_get(), m_cameraMutex);
-        }
-        fb = esp_camera_fb_get();
+    LEDOnOff(true);
+    if (delay > 0) {
+        LightOnOff(true);
+        vTaskDelay(pdMS_TO_TICKS(delay));
     }
 
-    if (fb == NULL)
-    {
+    camera_fb_t *warmup = esp_camera_fb_get();
+    if (warmup != NULL) esp_camera_fb_return(warmup);
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (fb == NULL) {
+        LEDOnOff(false);
+        if (delay > 0) LightOnOff(false);
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToBasisImage: camera capture failed");
         return ESP_FAIL;
     }
-    ScopedCameraFrame frame(fb, m_cameraMutex);
 
     uint8_t *frameData = fb->buf;
     size_t frameLength = fb->len;
     uint8_t *demoData = NULL;
     bool demoBufferAllocated = false;
-    if (CCstatus.DemoMode)
-    {
-        if (!loadNextDemoImage(&demoData, &frameLength))
-        {
+    if (CCstatus.DemoMode) {
+        if (!loadNextDemoImage(&demoData, &frameLength)) {
+            esp_camera_fb_return(fb);
+            LEDOnOff(false);
+            LightOnOff(false);
             LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToBasisImage: could not load demo image");
             return ESP_FAIL;
         }
@@ -964,51 +830,44 @@ esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
     }
 
     CImageBasis *tmpImage = new (std::nothrow) CImageBasis("tmpImage");
-    const bool decoded = tmpImage != NULL &&
-                         frameLength <= static_cast<size_t>(INT_MAX) &&
-                         tmpImage->LoadFromMemory(frameData, static_cast<int>(frameLength));
+    bool decoded = tmpImage != NULL && frameLength <= static_cast<size_t>(INT_MAX) &&
+                   tmpImage->LoadFromMemory(frameData, static_cast<int>(frameLength));
     if (demoBufferAllocated) free_psram_heap("Demo image frame", demoData);
+    esp_camera_fb_return(fb);
 
-    frame.release();
-    indicators.release();
-    operationLock.release();
+    LEDOnOff(false);
+    if (delay > 0) LightOnOff(false);
 
-    if (!decoded || tmpImage == NULL || !tmpImage->ImageOkay())
-    {
+    if (!decoded || tmpImage == NULL || !tmpImage->ImageOkay()) {
         delete tmpImage;
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToBasisImage: JPEG decode failed");
         LogFile.WriteHeapInfo("CaptureToBasisImage decode");
         return ESP_FAIL;
     }
 
+    size_t expectedBytes = 0;
     if (_Image->width != tmpImage->width || _Image->height != tmpImage->height ||
         _Image->channels != tmpImage->channels || tmpImage->channels != 3 ||
         tmpImage->width <= 0 || tmpImage->height <= 0 ||
         static_cast<size_t>(tmpImage->width) > SIZE_MAX / static_cast<size_t>(tmpImage->height) ||
-        static_cast<size_t>(tmpImage->width) * static_cast<size_t>(tmpImage->height) > SIZE_MAX / 3U)
-    {
+        static_cast<size_t>(tmpImage->width) * static_cast<size_t>(tmpImage->height) > SIZE_MAX / 3U) {
         delete tmpImage;
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToBasisImage: decoded dimensions do not match target image");
         return ESP_FAIL;
     }
-
-    const size_t expectedBytes =
-        static_cast<size_t>(tmpImage->width) * static_cast<size_t>(tmpImage->height) * 3U;
-    if (expectedBytes > static_cast<size_t>(INT_MAX))
-    {
+    expectedBytes = static_cast<size_t>(tmpImage->width) * static_cast<size_t>(tmpImage->height) * 3U;
+    if (expectedBytes > static_cast<size_t>(INT_MAX)) {
         delete tmpImage;
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToBasisImage: decoded image is too large");
         return ESP_FAIL;
     }
 
     uint8_t *source = tmpImage->RGBImageLock();
-    if (source == NULL)
-    {
+    if (source == NULL) {
         delete tmpImage;
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToBasisImage: decoded image lock failed");
         return ESP_FAIL;
     }
-
     const bool copied = _Image->CopyFromMemory(source, static_cast<int>(expectedBytes));
     tmpImage->RGBImageRelease();
     delete tmpImage;
@@ -1021,122 +880,104 @@ esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
 
 esp_err_t CCamera::CaptureToFile(std::string nm, int delay)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired())
+    ScopedCameraLock cameraLock(m_cameraMutex);
+    if (!cameraLock.acquired())
     {
-        ESP_LOGW(TAG, "CaptureToFile: camera operation lock unavailable");
+        ESP_LOGW(TAG, "CaptureToFile: camera mutex unavailable");
         return ESP_ERR_TIMEOUT;
     }
-
     const esp_err_t restoreResult = RestoreCommittedSettingsIfNeeded();
     if (restoreResult != ESP_OK) return restoreResult;
 
-    const CameraSettings captureSettings = static_cast<const CameraSettings &>(CCstatus);
-    ScopedCameraCaptureIndicators indicators(*this, true, delay > 0);
-    if (delay > 0) vTaskDelay(pdMS_TO_TICKS(delay));
+    const CameraSettings &captureSettings = static_cast<const CameraSettings &>(CCstatus);
+    string ftype;
 
-    camera_fb_t *fb = NULL;
+    LEDOnOff(true); // Status-LED on
+
+    if (delay > 0)
     {
-        ScopedCameraLock cameraLock(m_cameraMutex);
-        if (!cameraLock.acquired()) return ESP_ERR_TIMEOUT;
-
-        {
-            ScopedCameraFrame warmupFrame(esp_camera_fb_get(), m_cameraMutex);
-        }
-        fb = esp_camera_fb_get();
+        LightOnOff(true); // Flash-LED on
+        vTaskDelay(pdMS_TO_TICKS(delay));
     }
 
-    if (fb == NULL)
+    camera_fb_t *warmup = esp_camera_fb_get();
+    if (warmup != NULL) esp_camera_fb_return(warmup);
+    camera_fb_t *fb = esp_camera_fb_get();
+
+    if (!fb)
     {
+        LEDOnOff(false);   // Status-LED off
+        if (delay > 0) LightOnOff(false); // Flash-LED off
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToFile: Capture Failed. "
                                                 "Check camera module and/or proper electrical connection");
+        // doReboot();
+
         return ESP_FAIL;
     }
-    ScopedCameraFrame frame(fb, m_cameraMutex);
+
+    LEDOnOff(false); // Status-LED off
 
 #ifdef DEBUG_DETAIL_ON
     ESP_LOGD(TAG, "w %d, h %d, size %d", fb->width, fb->height, fb->len);
 #endif
 
     nm = FormatFileName(nm);
+
 #ifdef DEBUG_DETAIL_ON
     ESP_LOGD(TAG, "Save Camera to: %s", nm.c_str());
 #endif
 
-    const string fileType = toUpper(getFileType(nm));
-    uint8_t *buffer = NULL;
-    size_t bufferLength = 0;
-    bool bufferNeedsFree = false;
-    bool bufferInPsram = false;
+    ftype = toUpper(getFileType(nm));
+
+#ifdef DEBUG_DETAIL_ON
+    ESP_LOGD(TAG, "Filetype: %s", ftype.c_str());
+#endif
+
+    uint8_t *buf = NULL;
+    size_t buf_len = 0;
+    bool converted = false;
     bool captureOkay = false;
 
-    if (fileType == "BMP")
-    {
-        bufferNeedsFree = true;
-        captureOkay = frame2bmp(fb, &buffer, &bufferLength) &&
-                      buffer != NULL && bufferLength > 0;
-    }
-    else if (fileType == "JPG")
-    {
-        if (fb->format == PIXFORMAT_JPEG)
-        {
-            if (fb->buf != NULL && fb->len > 0)
-            {
-                buffer = static_cast<uint8_t *>(malloc_psram_heap(
-                    "Capture file JPEG copy", fb->len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-                if (buffer != NULL)
-                {
-                    memcpy(buffer, fb->buf, fb->len);
-                    bufferLength = fb->len;
-                    bufferNeedsFree = true;
-                    bufferInPsram = true;
-                    captureOkay = true;
-                }
-            }
-        }
-        else
-        {
-            bufferNeedsFree = true;
-            captureOkay = frame2jpg(fb, captureSettings.ImageQuality, &buffer, &bufferLength) &&
-                          buffer != NULL && bufferLength > 0;
+    if (ftype == "BMP") {
+        converted = true;
+        captureOkay = frame2bmp(fb, &buf, &buf_len) && buf != NULL && buf_len > 0;
+    } else if (ftype == "JPG") {
+        if (fb->format == PIXFORMAT_JPEG) {
+            buf_len = fb->len;
+            buf = fb->buf;
+            captureOkay = (buf != NULL && buf_len > 0);
+        } else {
+            converted = true;
+            captureOkay = frame2jpg(fb, captureSettings.ImageQuality, &buf, &buf_len) &&
+                          buf != NULL && buf_len > 0;
             if (!captureOkay) ESP_LOGE(TAG, "JPEG compression failed");
         }
     }
 
-    // The buffer is now independent of the camera framebuffer. Release both
-    // camera leases before opening or writing the SD-card file.
-    frame.release();
-    indicators.release();
-    operationLock.release();
-
-    if (captureOkay)
-    {
+    if (captureOkay) {
         FILE *fp = fopen(nm.c_str(), "wb");
-        if (fp == NULL)
-        {
+        if (fp == NULL) {
             LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToFile: Failed to open file " + nm);
             captureOkay = false;
-        }
-        else
-        {
-            const size_t written = fwrite(buffer, 1, bufferLength, fp);
+        } else {
+            const size_t written = fwrite(buf, 1, buf_len, fp);
             const int closeResult = fclose(fp);
-            if (written != bufferLength || closeResult != 0)
-            {
+            if (written != buf_len || closeResult != 0) {
                 LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToFile: incomplete write to " + nm);
                 captureOkay = false;
             }
         }
-    }
-    else
-    {
-        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToFile: unsupported image format, allocation or conversion failed");
+    } else {
+        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToFile: unsupported image format or conversion failed");
     }
 
-    if (bufferNeedsFree && buffer != NULL)
+    if (converted && buf != NULL) free(buf);
+
+    esp_camera_fb_return(fb);
+
+    if (delay > 0)
     {
-        if (bufferInPsram) free_psram_heap("Capture file JPEG copy", buffer);
-        else free(buffer);
+        LightOnOff(false); // Flash-LED off
     }
 
     return captureOkay ? ESP_OK : ESP_FAIL;
@@ -1144,442 +985,234 @@ esp_err_t CCamera::CaptureToFile(std::string nm, int delay)
 
 esp_err_t CCamera::CaptureToHTTP(httpd_req_t *req, int delay, bool previewCapture)
 {
-    if (req == NULL) return ESP_ERR_INVALID_ARG;
-
-    uint8_t *responseData = NULL;
-    size_t responseLength = 0;
-    bool responseInPsram = false;
-    bool responseStarted = false;
-    esp_err_t captureResult = ESP_OK;
-    const int64_t captureStart = esp_timer_get_time();
-
+    ScopedCameraLock cameraLock(m_cameraMutex);
+    if (!cameraLock.acquired())
     {
-        ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-        if (!operationLock.acquired())
+        ESP_LOGW(TAG, "CaptureToHTTP: camera mutex unavailable");
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_send(req, "Camera is busy", HTTPD_RESP_USE_STRLEN);
+        return ESP_ERR_TIMEOUT;
+    }
+    const bool useTemporaryPreview = previewCapture && m_temporarySettingsActive && m_previewCapturePending;
+    if (useTemporaryPreview)
+    {
+        delay = m_previewCaptureDelayMs;
+    }
+    else
+    {
+        const esp_err_t restoreResult = RestoreCommittedSettingsIfNeeded();
+        if (restoreResult != ESP_OK) return restoreResult;
+        if (previewCapture)
         {
-            httpd_resp_set_status(req, "503 Service Unavailable");
-            httpd_resp_send(req, "Camera is busy", HTTPD_RESP_USE_STRLEN);
-            return ESP_ERR_TIMEOUT;
-        }
-
-        bool useTemporaryPreview = false;
-        {
-            ScopedCameraLock cameraLock(m_cameraMutex);
-            if (!cameraLock.acquired())
-            {
-                captureResult = ESP_ERR_TIMEOUT;
-            }
-            else
-            {
-                useTemporaryPreview =
-                    previewCapture && m_temporarySettingsActive && m_previewCapturePending;
-                if (useTemporaryPreview) delay = m_previewCaptureDelayMs;
-            }
-        }
-
-        if (captureResult == ESP_OK && !useTemporaryPreview)
-        {
-            captureResult = RestoreCommittedSettingsIfNeeded();
-            if (captureResult == ESP_OK && previewCapture)
-            {
-                const int waitSeconds = std::max(0, CCstatus.WaitBeforePicture);
-                delay = waitSeconds > INT_MAX / 1000 ? INT_MAX : waitSeconds * 1000;
-            }
-        }
-
-        if (captureResult == ESP_OK)
-        {
-            ScopedCameraCaptureIndicators indicators(*this, true, delay > 0);
-            if (delay > 0) vTaskDelay(pdMS_TO_TICKS(delay));
-
-            camera_fb_t *fb = NULL;
-            {
-                ScopedCameraLock cameraLock(m_cameraMutex);
-                if (!cameraLock.acquired())
-                {
-                    captureResult = ESP_ERR_TIMEOUT;
-                }
-                else
-                {
-                    {
-                        ScopedCameraFrame warmupFrame(esp_camera_fb_get(), m_cameraMutex);
-                    }
-                    fb = esp_camera_fb_get();
-                }
-            }
-
-            if (captureResult == ESP_OK && fb == NULL)
-            {
-                LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToHTTP: camera capture failed");
-                captureResult = ESP_FAIL;
-            }
-
-            if (captureResult == ESP_OK)
-            {
-                ScopedCameraFrame frame(fb, m_cameraMutex);
-                if (CCstatus.DemoMode)
-                {
-                    LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Using Demo image!");
-                    if (!loadNextDemoImage(&responseData, &responseLength))
-                    {
-                        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToHTTP: could not load demo image");
-                        captureResult = ESP_FAIL;
-                    }
-                    else
-                    {
-                        responseInPsram = true;
-                    }
-                }
-                else if (fb->format == PIXFORMAT_JPEG)
-                {
-                    if (fb->buf == NULL || fb->len == 0)
-                    {
-                        captureResult = ESP_FAIL;
-                    }
-                    else
-                    {
-                        responseData = static_cast<uint8_t *>(malloc_psram_heap(
-                            "HTTP JPEG copy", fb->len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-                        if (responseData == NULL)
-                        {
-                            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToHTTP: unable to allocate JPEG copy");
-                            captureResult = ESP_ERR_NO_MEM;
-                        }
-                        else
-                        {
-                            memcpy(responseData, fb->buf, fb->len);
-                            responseLength = fb->len;
-                            responseInPsram = true;
-                        }
-                    }
-                }
-                else if (!frame2jpg(fb, 80, &responseData, &responseLength) ||
-                         responseData == NULL || responseLength == 0)
-                {
-                    if (responseData != NULL)
-                    {
-                        free(responseData);
-                        responseData = NULL;
-                    }
-                    captureResult = ESP_FAIL;
-                }
-
-                frame.release();
-            }
-
-            if (captureResult == ESP_OK && useTemporaryPreview)
-            {
-                ScopedCameraLock cameraLock(m_cameraMutex);
-                if (cameraLock.acquired()) m_previewCapturePending = false;
-                else captureResult = ESP_ERR_TIMEOUT;
-            }
+            const int waitSeconds = std::max(0, CCstatus.WaitBeforePicture);
+            delay = waitSeconds > INT_MAX / 1000 ? INT_MAX : waitSeconds * 1000;
         }
     }
 
-    const int64_t captureEnd = esp_timer_get_time();
-    if (captureResult == ESP_OK && responseData != NULL && responseLength > 0)
+    esp_err_t res = ESP_OK;
+    size_t fb_len = 0;
+    int64_t fr_start = esp_timer_get_time();
+
+    LEDOnOff(true); // Status-LED on
+
+    if (delay > 0)
     {
-        captureResult = httpd_resp_set_type(req, "image/jpeg");
-        if (captureResult == ESP_OK)
-        {
-            captureResult = httpd_resp_set_hdr(req, "Content-Disposition", "inline; filename=raw.jpg");
-        }
-        if (captureResult == ESP_OK)
-        {
-            responseStarted = true;
-            captureResult = httpd_resp_send(req, reinterpret_cast<const char *>(responseData),
-                                            static_cast<ssize_t>(responseLength));
-        }
-    }
-    else if (captureResult == ESP_OK)
-    {
-        captureResult = ESP_FAIL;
+        LightOnOff(true); // Flash-LED on
+        vTaskDelay(pdMS_TO_TICKS(delay));
     }
 
-    if (responseData != NULL)
+    camera_fb_t *warmup = esp_camera_fb_get();
+    if (warmup != NULL) esp_camera_fb_return(warmup);
+    camera_fb_t *fb = esp_camera_fb_get();
+
+    if (!fb)
     {
-        if (responseInPsram)
+        LEDOnOff(false);   // Status-LED off
+        LightOnOff(false); // Flash-LED off
+        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToFile: Capture Failed. "
+                                                "Check camera module and/or proper electrical connection");
+        httpd_resp_send_500(req);
+        //        doReboot();
+
+        return ESP_FAIL;
+    }
+
+    LEDOnOff(false); // Status-LED off
+    res = httpd_resp_set_type(req, "image/jpeg");
+
+    if (res == ESP_OK)
+    {
+        res = httpd_resp_set_hdr(req, "Content-Disposition", "inline; filename=raw.jpg");
+    }
+
+    if (res == ESP_OK)
+    {
+        if (CCstatus.DemoMode)
         {
-            free_psram_heap("HTTP image response", responseData);
+            LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Using Demo image!");
+            uint8_t *demoData = NULL;
+            size_t demoLength = 0;
+            if (loadNextDemoImage(&demoData, &demoLength)) {
+                fb_len = demoLength;
+                res = httpd_resp_send(req, (const char *)demoData, demoLength);
+                free_psram_heap("Demo image HTTP frame", demoData);
+
+            } else {
+                LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToHTTP: could not load demo image");
+                res = ESP_FAIL;
+            }
         }
         else
         {
-            free(responseData);
+            if (fb->format == PIXFORMAT_JPEG)
+            {
+                fb_len = fb->len;
+                res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
+            }
+            else
+            {
+                jpg_chunking_t jchunk = {req, 0};
+                res = frame2jpg_cb(fb, 80, jpg_encode_stream, &jchunk) ? ESP_OK : ESP_FAIL;
+                if (res == ESP_OK)
+                {
+                    res = httpd_resp_send_chunk(req, NULL, 0);
+                }
+                fb_len = jchunk.len;
+            }
         }
-        responseData = NULL;
     }
 
-    ESP_LOGI(TAG, "HTTP JPEG capture: %uKB %ums",
-             static_cast<unsigned int>(responseLength / 1024),
-             static_cast<unsigned int>((captureEnd - captureStart) / 1000));
+    esp_camera_fb_return(fb);
+    if (res == ESP_OK && useTemporaryPreview) m_previewCapturePending = false;
+    int64_t fr_end = esp_timer_get_time();
 
-    if (captureResult != ESP_OK && !responseStarted)
+    ESP_LOGI(TAG, "JPG: %dKB %dms", (int)(fb_len / 1024), (int)((fr_end - fr_start) / 1000));
+
+    if (delay > 0)
     {
-        httpd_resp_send_500(req);
+        LightOnOff(false); // Flash-LED off
     }
-    return captureResult;
+
+    return res;
 }
 
 esp_err_t CCamera::CaptureToStream(httpd_req_t *req, bool FlashlightOn)
 {
-    if (req == NULL) return ESP_ERR_INVALID_ARG;
+    esp_err_t res = ESP_OK;
+    size_t fb_len = 0;
+    int64_t fr_start = 0;
+    char part_buf[64];
 
     {
-        ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-        if (!operationLock.acquired()) return ESP_ERR_TIMEOUT;
+        ScopedCameraLock settingsLock(m_cameraMutex);
+        if (!settingsLock.acquired()) return ESP_ERR_TIMEOUT;
         const esp_err_t restoreResult = RestoreCommittedSettingsIfNeeded();
         if (restoreResult != ESP_OK) return restoreResult;
     }
 
     LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Live stream started");
-    ScopedCameraCaptureIndicators indicators(*this, FlashlightOn, FlashlightOn);
-
-    esp_err_t result = httpd_resp_set_type(req, _STREAM_CONTENT_TYPE);
-    if (result == ESP_OK)
+    if (FlashlightOn)
     {
-        result = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
+        LEDOnOff(true);
+        LightOnOff(true);
     }
 
-    // One warmup frame lets exposure and white balance settle before streaming.
-    if (result == ESP_OK)
+    res = httpd_resp_set_type(req, _STREAM_CONTENT_TYPE);
+    if (res == ESP_OK)
     {
-        ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-        if (!operationLock.acquired())
+        res = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
+    }
+
+    // Discard one initial frame so that exposure and white balance can settle.
+    if (res == ESP_OK)
+    {
+        ScopedCameraLock warmupLock(m_cameraMutex);
+        if (!warmupLock.acquired())
         {
-            result = ESP_ERR_TIMEOUT;
+            res = ESP_ERR_TIMEOUT;
         }
         else
         {
-            ScopedCameraLock cameraLock(m_cameraMutex);
-            if (!cameraLock.acquired())
+            camera_fb_t *warmup = esp_camera_fb_get();
+            if (warmup != NULL)
             {
-                result = ESP_ERR_TIMEOUT;
-            }
-            else
-            {
-                ScopedCameraFrame warmupFrame(esp_camera_fb_get(), m_cameraMutex);
+                esp_camera_fb_return(warmup);
             }
         }
     }
 
-    char partBuffer[64];
-    uint8_t *frameCopyBuffer = NULL;
-    size_t frameCopyCapacity = 0;
-
-    while (result == ESP_OK)
+    while (res == ESP_OK)
     {
-        const int64_t frameStart = esp_timer_get_time();
-        uint8_t *frameData = NULL;
-        size_t frameLength = 0;
-        bool frameDataOwned = false;
-
+        fr_start = esp_timer_get_time();
         {
-            // Reserve the camera only long enough to acquire and detach a frame.
-            // Network transmission below uses the independent copy and owns no
-            // camera-driver or framebuffer resources.
-            ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-            if (!operationLock.acquired())
+            ScopedCameraLock frameLock(m_cameraMutex);
+            if (!frameLock.acquired())
             {
-                result = ESP_ERR_TIMEOUT;
+                res = ESP_ERR_TIMEOUT;
             }
             else
             {
-                camera_fb_t *fb = NULL;
-                {
-                    ScopedCameraLock cameraLock(m_cameraMutex);
-                    if (!cameraLock.acquired())
-                    {
-                        result = ESP_ERR_TIMEOUT;
-                    }
-                    else
-                    {
-                        fb = esp_camera_fb_get();
-                    }
-                }
-
-                if (result == ESP_OK && fb == NULL)
+                camera_fb_t *fb = esp_camera_fb_get();
+                if (fb == NULL)
                 {
                     LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToStream: Camera framebuffer not available");
-                    result = ESP_FAIL;
+                    res = ESP_FAIL;
                 }
-
-                if (result == ESP_OK)
+                else
                 {
-                    ScopedCameraFrame frame(fb, m_cameraMutex);
-                    if (fb->format == PIXFORMAT_JPEG)
+                    fb_len = fb->len;
+                    const int headerLength = snprintf(part_buf, sizeof(part_buf), _STREAM_PART,
+                                                       static_cast<unsigned int>(fb_len));
+                    if (headerLength < 0 || static_cast<size_t>(headerLength) >= sizeof(part_buf))
                     {
-                        if (fb->buf == NULL || fb->len == 0)
-                        {
-                            result = ESP_FAIL;
-                        }
-                        else
-                        {
-                            if (fb->len > frameCopyCapacity)
-                            {
-                                uint8_t *newBuffer = static_cast<uint8_t *>(realloc_psram_heap(
-                                    "Live stream JPEG copy", frameCopyBuffer, fb->len,
-                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-                                if (newBuffer == NULL)
-                                {
-                                    LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToStream: JPEG copy buffer growth failed");
-                                    result = ESP_ERR_NO_MEM;
-                                }
-                                else
-                                {
-                                    frameCopyBuffer = newBuffer;
-                                    frameCopyCapacity = fb->len;
-                                }
-                            }
-
-                            if (result == ESP_OK)
-                            {
-                                memcpy(frameCopyBuffer, fb->buf, fb->len);
-                                frameData = frameCopyBuffer;
-                                frameLength = fb->len;
-                            }
-                        }
+                        res = ESP_FAIL;
                     }
                     else
                     {
-                        if (!frame2jpg(fb, 80, &frameData, &frameLength) ||
-                            frameData == NULL || frameLength == 0)
-                        {
-                            if (frameData != NULL)
-                            {
-                                free(frameData);
-                                frameData = NULL;
-                            }
-                            result = ESP_FAIL;
-                        }
-                        else
-                        {
-                            frameDataOwned = true;
-                        }
+                        res = httpd_resp_send_chunk(req, part_buf, static_cast<size_t>(headerLength));
                     }
 
-                    frame.release();
+                    if (res == ESP_OK)
+                    {
+                        res = httpd_resp_send_chunk(req, (const char *)fb->buf, fb_len);
+                    }
+                    if (res == ESP_OK)
+                    {
+                        res = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
+                    }
+
+                    esp_camera_fb_return(fb);
                 }
             }
         }
 
-        // All camera resources are released before any potentially blocking
-        // socket operation. A slow or disconnected client cannot starve the flow.
-        if (result == ESP_OK)
+        if (res != ESP_OK)
         {
-            const int headerLength = snprintf(partBuffer, sizeof(partBuffer), _STREAM_PART,
-                                               static_cast<unsigned int>(frameLength));
-            if (headerLength < 0 || static_cast<size_t>(headerLength) >= sizeof(partBuffer))
-            {
-                result = ESP_FAIL;
-            }
-            else
-            {
-                result = httpd_resp_send_chunk(req, partBuffer, static_cast<size_t>(headerLength));
-            }
-
-            if (result == ESP_OK)
-            {
-                result = httpd_resp_send_chunk(req, reinterpret_cast<const char *>(frameData),
-                                               static_cast<ssize_t>(frameLength));
-            }
-            if (result == ESP_OK)
-            {
-                result = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
-            }
+            break;
         }
 
-        if (frameDataOwned && frameData != NULL) free(frameData);
-
-        if (result != ESP_OK) break;
-
-        const int64_t frameEnd = esp_timer_get_time();
-        ESP_LOGD(TAG, "Stream frame: %uKB %ums",
-                 static_cast<unsigned int>(frameLength / 1024),
-                 static_cast<unsigned int>((frameEnd - frameStart) / 1000));
-        const int64_t frameDurationMs = (frameEnd - frameStart) / 1000;
-        if (CAM_LIVESTREAM_REFRESHRATE > frameDurationMs)
+        const int64_t fr_end = esp_timer_get_time();
+        ESP_LOGD(TAG, "JPG: %dKB %dms", (int)(fb_len / 1024), (int)((fr_end - fr_start) / 1000));
+        const int64_t fr_delta_ms = (fr_end - fr_start) / 1000;
+        if (CAM_LIVESTREAM_REFRESHRATE > fr_delta_ms)
         {
-            const TickType_t delayTicks =
-                pdMS_TO_TICKS(CAM_LIVESTREAM_REFRESHRATE - frameDurationMs);
-            vTaskDelay(delayTicks);
+            const TickType_t xDelay = pdMS_TO_TICKS(CAM_LIVESTREAM_REFRESHRATE - fr_delta_ms);
+            ESP_LOGD(TAG, "Stream: sleep for: %lu ticks", (unsigned long)xDelay);
+            vTaskDelay(xDelay);
         }
     }
 
-    if (frameCopyBuffer != NULL)
-        free_psram_heap("Live stream JPEG copy", frameCopyBuffer);
-
+    if (FlashlightOn)
+    {
+        LEDOnOff(false);
+        LightOnOff(false);
+    }
     LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Live stream stopped");
-    return result;
-}
-
-void CCamera::UpdateFlashOutputLocked(void)
-{
-    const bool active = m_manualFlashOn || m_captureFlashUsers > 0;
-#ifdef USE_PWM_LEDFLASH
-    const uint32_t duty = active ? static_cast<uint32_t>(LedIntensity) : 0U;
-    ESP_ERROR_CHECK(ledc_set_duty(LEDC_MODE, LEDC_CHANNEL, duty));
-    ESP_ERROR_CHECK(ledc_update_duty(LEDC_MODE, LEDC_CHANNEL));
-#else
-    // The camera owns the board flash LED independently of the user GPIO handler.
-    gpio_pad_select_gpio(FLASH_GPIO);
-    gpio_set_direction(FLASH_GPIO, GPIO_MODE_OUTPUT);
-    gpio_set_level(FLASH_GPIO, active ? 1 : 0);
-#endif
-}
-
-void CCamera::UpdateStatusLedOutputLocked(void)
-{
-    if (xHandle_task_StatusLED != NULL) return;
-
-    const bool active = m_manualStatusLedOn || m_captureStatusLedUsers > 0;
-    gpio_pad_select_gpio(BLINK_GPIO);
-    gpio_set_direction(BLINK_GPIO, GPIO_MODE_OUTPUT);
-    // The on-board status LED is active-low.
-    gpio_set_level(BLINK_GPIO, active ? 0 : 1);
-}
-
-void CCamera::SetCaptureFlashActive(bool active)
-{
-    // Indicator reference counts must always be balanced, even during long captures.
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex, portMAX_DELAY);
-    if (!operationLock.acquired()) return;
-    ScopedCameraLock cameraLock(m_cameraMutex, portMAX_DELAY);
-    if (!cameraLock.acquired()) return;
-
-    if (active)
-    {
-        if (m_captureFlashUsers < UINT32_MAX) ++m_captureFlashUsers;
-    }
-    else if (m_captureFlashUsers > 0)
-    {
-        --m_captureFlashUsers;
-    }
-    UpdateFlashOutputLocked();
-}
-
-void CCamera::SetCaptureStatusLedActive(bool active)
-{
-    // Indicator reference counts must always be balanced, even during long captures.
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex, portMAX_DELAY);
-    if (!operationLock.acquired()) return;
-    ScopedCameraLock cameraLock(m_cameraMutex, portMAX_DELAY);
-    if (!cameraLock.acquired()) return;
-
-    if (active)
-    {
-        if (m_captureStatusLedUsers < UINT32_MAX) ++m_captureStatusLedUsers;
-    }
-    else if (m_captureStatusLedUsers > 0)
-    {
-        --m_captureStatusLedUsers;
-    }
-    UpdateStatusLedOutputLocked();
+    return res;
 }
 
 void CCamera::LightOnOff(bool status)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -1587,19 +1220,47 @@ void CCamera::LightOnOff(bool status)
         return;
     }
 
-    m_manualFlashOn = status;
-    UpdateFlashOutputLocked();
+#ifdef USE_PWM_LEDFLASH
+    if (status)
+    {
+        ESP_LOGD(TAG, "Internal Flash-LED turn on with PWM %d", Camera.LedIntensity);
+        ESP_ERROR_CHECK(ledc_set_duty(LEDC_MODE, LEDC_CHANNEL, Camera.LedIntensity));
+        // Update duty to apply the new value
+        ESP_ERROR_CHECK(ledc_update_duty(LEDC_MODE, LEDC_CHANNEL));
+    }
+    else
+    {
+        ESP_LOGD(TAG, "Internal Flash-LED turn off PWM");
+        ESP_ERROR_CHECK(ledc_set_duty(LEDC_MODE, LEDC_CHANNEL, 0));
+        ESP_ERROR_CHECK(ledc_update_duty(LEDC_MODE, LEDC_CHANNEL));
+    }
+#else
+    // The camera owns the board flash LED. Keep it independent of the user
+    // GPIO handler so an enabled user GPIO profile cannot disable camera light.
+    gpio_pad_select_gpio(FLASH_GPIO);
+    gpio_set_direction(FLASH_GPIO, GPIO_MODE_OUTPUT);
+    gpio_set_level(FLASH_GPIO, status ? 1 : 0);
+#endif
 }
-
 void CCamera::LEDOnOff(bool status)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return;
-    ScopedCameraLock cameraLock(m_cameraMutex);
-    if (!cameraLock.acquired()) return;
+    if (xHandle_task_StatusLED == NULL)
+    {
+        // Init the GPIO
+        gpio_pad_select_gpio(BLINK_GPIO);
 
-    m_manualStatusLedOn = status;
-    UpdateStatusLedOutputLocked();
+        /* Set the GPIO as a push/pull output */
+        gpio_set_direction(BLINK_GPIO, GPIO_MODE_OUTPUT);
+
+        if (!status)
+        {
+            gpio_set_level(BLINK_GPIO, 1);
+        }
+        else
+        {
+            gpio_set_level(BLINK_GPIO, 0);
+        }
+    }
 }
 
 void CCamera::SetImageWidthHeightFromResolution(CameraSettings &settings)
@@ -1628,9 +1289,6 @@ void CCamera::SetImageWidthHeightFromResolution(CameraSettings &settings)
 
 void CCamera::useDemoMode(void)
 {
-    ScopedCameraOperationLock operationLock(m_cameraOperationMutex);
-    if (!operationLock.acquired()) return;
-
     char line[50];
     m_demoFiles.clear();
     FILE *fd = fopen("/sdcard/demo/files.txt", "r");
