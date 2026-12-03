@@ -422,8 +422,8 @@ esp_err_t handler_stream(httpd_req_t *req)
         portENTER_CRITICAL(&streamStateMux);
         streamActive = false;
         portEXIT_CRITICAL(&streamStateMux);
-        return httpd_resp_send_err(req, HTTPD_503_SERVICE_UNAVAILABLE,
-                                   "Unable to start live stream worker");
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_send(req, "Unable to start live stream worker", HTTPD_RESP_USE_STRLEN);
     }
 
 #ifdef DEBUG_DETAIL_ON
