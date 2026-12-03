@@ -2,6 +2,7 @@
 #include "read_wlanini.h"
 #include <esp_tls_crypto.h>
 #include <esp_log.h>
+#include <string>
 #include "esp_timer.h"
 #include "ClassLogFile.h"
 
