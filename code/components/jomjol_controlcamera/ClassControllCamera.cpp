@@ -990,6 +990,8 @@ esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
     if (demoBufferAllocated) free_psram_heap("Demo image frame", demoData);
 
     frame.release();
+    indicators.release();
+    operationLock.release();
 
     if (!decoded || tmpImage == NULL || !tmpImage->ImageOkay())
     {
