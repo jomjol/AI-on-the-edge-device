@@ -25,7 +25,7 @@ class HttpRequestTiming
 {
 public:
     explicit HttpRequestTiming(httpd_req_t *request)
-        : uri(request->uri ? request->uri : "<unknown>"),
+        : uri(request->uri),
           method(request->method == HTTP_GET ? "GET" :
                  request->method == HTTP_POST ? "POST" :
                  request->method == HTTP_PUT ? "PUT" :
