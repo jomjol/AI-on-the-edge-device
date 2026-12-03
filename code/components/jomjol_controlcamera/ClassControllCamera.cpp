@@ -244,6 +244,9 @@ CCamera::CCamera(void)
 
 esp_err_t CCamera::InitCam(void)
 {
+    // Driver teardown/reinitialization must not invalidate a leased framebuffer.
+    ScopedSemaphoreLock frameLease(m_framebufferMutex);
+    if (!frameLease.acquired()) return ESP_ERR_TIMEOUT;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
@@ -323,7 +326,7 @@ esp_err_t CCamera::InitCam(void)
 bool CCamera::testCamera(void)
 {
     ScopedSemaphoreLock frameLease(m_framebufferMutex);
-    if (!frameLease.acquired()) return ESP_ERR_TIMEOUT;
+    if (!frameLease.acquired()) return false;
     ScopedCameraLock cameraLock(m_cameraMutex);
     if (!cameraLock.acquired())
     {
