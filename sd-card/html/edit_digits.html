@@ -369,11 +369,11 @@
         UpdateROIs();
     }
 
-    function SaveToConfig() {
+    async function SaveToConfig() {
         // _zwcat = getConfigCategory();
         cofcat["Digits"]["enabled"] = document.getElementById("Category_Digits_enabled").checked;
         WriteConfigININew();
-        SaveConfigToServer(domainname);
+        await SaveConfigToServer(domainname);
         UpdateROIs();
         document.getElementById("saveroi").disabled = true;
 
@@ -567,11 +567,11 @@
         }
     }
     
-    function init() {
+    async function init() {
         openDescription();
         domainname = getDomainname();
 		
-		if (!loadConfig(domainname)) {
+		if (!await loadConfig(domainname)) {
 			firework.launch('Configuration could not be loaded! Please reload the page!', 'danger', 30000);
 			return;
 		}
