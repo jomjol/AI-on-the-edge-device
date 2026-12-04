@@ -245,8 +245,12 @@
                         await UpdateConfigReference(anzneueref, domainname);
                     }
 
-                    await SaveConfigToServer(domainname);
-            
+                    if (!await SaveConfigToServer(domainname)) {
+                        document.getElementById("overlay").style.display = "none";
+                        firework.launch('Alignment marker configuration could not be saved!', 'danger', 10000);
+                        return;
+                    }
+
                     document.getElementById("updatemarker").disabled = false;
                     // document.getElementById("savemarker").disabled = true;
                     // document.getElementById("enhancecontrast").disabled = true;
