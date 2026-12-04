@@ -59,6 +59,7 @@
     }
     </style>
 
+    <link href="firework.css?v=$COMMIT_HASH" rel="stylesheet">
 </head>
 
 <body style="font-family: arial; padding: 0px 10px;">
@@ -129,125 +130,125 @@
         </tr>	 
     </table>
 
-</body>
-</html>
 
-<link href="firework.css?v=$COMMIT_HASH" rel="stylesheet">
-<script type="text/javascript" src="jquery-3.6.0.min.js?v=$COMMIT_HASH"></script>  
-<script type="text/javascript" src="firework.js?v=$COMMIT_HASH"></script>
 
-<script type="text/javascript" src="common.js?v=$COMMIT_HASH"></script> 
-<script type="text/javascript" src="readconfigcommon.js?v=$COMMIT_HASH"></script>  
-<script type="text/javascript" src="readconfigparam.js?v=$COMMIT_HASH"></script>  
-
-<script type="text/javascript">
- 	var domainname = getDomainname(); 
-  var	NUMBERS;
-
-function setprevalue() {
-	var inputVal = document.getElementById("myInput").value;
-	var sel = document.getElementById("Numbers_value1");
-	var _number = sel.options[sel.selectedIndex].text;  
-	inputVal = inputVal.replace(",", ".");
-  	var xhttp = new XMLHttpRequest();
-    try {
-          url = domainname + "/setPreValue?value=" + inputVal + "&numbers=" + _number;     
+    <script type="text/javascript" src="jquery-3.6.0.min.js?v=$COMMIT_HASH"></script>  
+    <script type="text/javascript" src="firework.js?v=$COMMIT_HASH"></script>
+    
+    <script type="text/javascript" src="common.js?v=$COMMIT_HASH"></script> 
+    <script type="text/javascript" src="readconfigcommon.js?v=$COMMIT_HASH"></script>  
+    <script type="text/javascript" src="readconfigparam.js?v=$COMMIT_HASH"></script>  
+    
+    <script type="text/javascript">
+     	var domainname = getDomainname(); 
+      var	NUMBERS;
+    
+    function setprevalue() {
+    	var inputVal = document.getElementById("myInput").value;
+    	var sel = document.getElementById("Numbers_value1");
+    	var _number = sel.options[sel.selectedIndex].text;  
+    	inputVal = inputVal.replace(",", ".");
+      	var xhttp = new XMLHttpRequest();
+        try {
+              url = domainname + "/setPreValue?value=" + inputVal + "&numbers=" + _number;     
+              xhttp.open("GET", url, false);
+              xhttp.send();
+              response = xhttp.responseText;
+              document.getElementById("result").innerHTML=response;
+              firework.launch('New \"previous value\" set', 'success', 5000);
+         }
+        catch (error)
+        {
+          firework.launch('Failed to get data from device!', 'danger', 30000);
+        }
+    }
+    
+    function loadPrevalue(_domainname) {
+      // Get current Pre Value
+      var sel = document.getElementById("Numbers_value1");
+      var _number = sel.options[sel.selectedIndex].text;
+    
+      var xhttp = new XMLHttpRequest();
+      try {
+          url = _domainname + '/setPreValue?numbers=' + _number;
           xhttp.open("GET", url, false);
           xhttp.send();
           response = xhttp.responseText;
-          document.getElementById("result").innerHTML=response;
-          firework.launch('New \"previous value\" set', 'success', 5000);
-     }
-    catch (error)
-    {
-      firework.launch('Failed to get data from device!', 'danger', 30000);
-    }
-}
-
-function loadPrevalue(_domainname) {
-  // Get current Pre Value
-  var sel = document.getElementById("Numbers_value1");
-  var _number = sel.options[sel.selectedIndex].text;
-
-  var xhttp = new XMLHttpRequest();
-  try {
-      url = _domainname + '/setPreValue?numbers=' + _number;
-      xhttp.open("GET", url, false);
-      xhttp.send();
-      response = xhttp.responseText;
-      document.getElementById("prevalue").innerHTML=response;
-  }
-  catch (error)
-  {
-    firework.launch('Failed to get data from device!', 'danger', 30000);
-  }
-
-  // Get current RAW Value
-  var sel = document.getElementById("Numbers_value1");
-  var _number = sel.options[sel.selectedIndex].text;
-
-  var xhttp = new XMLHttpRequest();
-  try {
-    url = _domainname + '/value?all=true&type=raw';
-    xhttp.open("GET", url, false);
-    xhttp.send();
-    response = xhttp.responseText;
-
-    lines = response.split(/\r?\n/);
-
-    lines.forEach(function(line) {
-      arr = line.split("\t");
-      if (_number == arr[0]) {
-        document.getElementById("myInput").value = Number(arr[1]);
-        return;
+          document.getElementById("prevalue").innerHTML=response;
       }
-    });
-  }
-  catch (error)
-  {
-    firework.launch('Failed to get data from device!', 'danger', 30000);
-  }
-}
-
-
-function numberChanged(){
-  loadPrevalue(domainname);
-}
-
-function UpdateNUMBERS(_sel){
-    zw = getNUMBERInfo();
-
-    index = 0;
-
-    var _index = document.getElementById("Numbers_value1");
-    while (_index.length){
-        _index.remove(0);
+      catch (error)
+      {
+        firework.launch('Failed to get data from device!', 'danger', 30000);
+      }
+    
+      // Get current RAW Value
+      var sel = document.getElementById("Numbers_value1");
+      var _number = sel.options[sel.selectedIndex].text;
+    
+      var xhttp = new XMLHttpRequest();
+      try {
+        url = _domainname + '/value?all=true&type=raw';
+        xhttp.open("GET", url, false);
+        xhttp.send();
+        response = xhttp.responseText;
+    
+        lines = response.split(/\r?\n/);
+    
+        lines.forEach(function(line) {
+          arr = line.split("\t");
+          if (_number == arr[0]) {
+            document.getElementById("myInput").value = Number(arr[1]);
+            return;
+          }
+        });
+      }
+      catch (error)
+      {
+        firework.launch('Failed to get data from device!', 'danger', 30000);
+      }
     }
-
-    for (var i = 0; i < zw.length; ++i){
-        var option = document.createElement("option");
-        option.text = zw[i]["name"];
-        option.value = i;
-        _index.add(option); 
-
-        if (typeof _sel !== 'undefined') {
-            if (zw[i]["name"] == _sel)
-                index = i
+    
+    
+    function numberChanged(){
+      loadPrevalue(domainname);
+    }
+    
+    function UpdateNUMBERS(_sel){
+        zw = getNUMBERInfo();
+    
+        index = 0;
+    
+        var _index = document.getElementById("Numbers_value1");
+        while (_index.length){
+            _index.remove(0);
         }
+    
+        for (var i = 0; i < zw.length; ++i){
+            var option = document.createElement("option");
+            option.text = zw[i]["name"];
+            option.value = i;
+            _index.add(option); 
+    
+            if (typeof _sel !== 'undefined') {
+                if (zw[i]["name"] == _sel)
+                    index = i
+            }
+        }
+        _index.selectedIndex = index;
+    
+        loadPrevalue(domainname);
     }
-    _index.selectedIndex = index;
-
-    loadPrevalue(domainname);
-}
-
-
-function init(){
-  domainname = getDomainname();
-  loadConfig(domainname); 
-  ParseConfig();
-  UpdateNUMBERS();
-  loadPrevalue(domainname);
-}
-
-init();
-</script>
+    
+    
+    function init(){
+      domainname = getDomainname();
+      loadConfig(domainname); 
+      ParseConfig();
+      UpdateNUMBERS();
+      loadPrevalue(domainname);
+    }
+    
+    init();
+    </script>
+</body>
+</html>
