@@ -232,16 +232,19 @@
     }
     
 
-    function HA_send_discovery_visibility()	{
-		loadConfig(domainname); 
-		ParseConfig();
-		category = getConfigCategory();
-        param = getConfigParameters();
-		
-		if (category["MQTT"]["enabled"] && param["MQTT"]["HomeassistantDiscovery"].value1 == "true") {
-            document.getElementById("HASendDiscovery").style.display="";
+    async function HA_send_discovery_visibility() {
+        if (!await loadConfig(getDomainname())) {
+            return;
         }
-	}
+
+        ParseConfig();
+        category = getConfigCategory();
+        param = getConfigParameters();
+
+        if (category["MQTT"]["enabled"] && param["MQTT"]["HomeassistantDiscovery"].value1 == "true") {
+            document.getElementById("HASendDiscovery").style.display = "";
+        }
+    }
 
     function HA_send_discovery() {
     console.log("Homeassistant Discovery topic sending scheduled");
