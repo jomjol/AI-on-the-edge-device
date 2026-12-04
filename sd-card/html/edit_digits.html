@@ -373,7 +373,10 @@
         // _zwcat = getConfigCategory();
         cofcat["Digits"]["enabled"] = document.getElementById("Category_Digits_enabled").checked;
         WriteConfigININew();
-        await SaveConfigToServer(domainname);
+        if (!await SaveConfigToServer(domainname)) {
+            firework.launch('Configuration could not be saved!', 'danger', 10000);
+            return;
+        }
         UpdateROIs();
         document.getElementById("saveroi").disabled = true;
 
