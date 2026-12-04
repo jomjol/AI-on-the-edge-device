@@ -573,7 +573,7 @@
 
             async function task() {
                 while (true) {
-                    var xhttp = new XMLHttpRequest();
+                    
 					
                     if (durchlaufe > 10) {
 						document.getElementById("overlay").style.display = "none";
@@ -581,12 +581,13 @@
                         return;
                     }					
 
+                    var responseText = "";
                     try {
-                        xhttp.open("GET", url, false);
-                        xhttp.send();
-                    } catch (error){}				
+                        const response = await fetch(url);
+                        responseText = await response.text();
+                    } catch (error) {}				
             
-                    if (xhttp.responseText != "DeviceIsBusy") {
+                    if (responseText != "DeviceIsBusy") {
                         var _url = domainname + "/img_tmp/raw.jpg" + "?session=" + Math.floor((Math.random() * 1000000) + 1);						
                         loadCanvas(_url, true);
                         isActReference = false;
@@ -598,16 +599,15 @@
                     }
                     else {
                         // Get status
-                        var _xhttp = new XMLHttpRequest();
-						durchlaufe = durchlaufe + 1;
-						
+                        var statusText = "";
+                        durchlaufe = durchlaufe + 1;
                         try {
-                            _xhttp.open("GET", domainname + "/statusflow", false);
-                            _xhttp.send();
+                            const statusResponse = await fetch(domainname + "/statusflow");
+                            statusText = await statusResponse.text();
                         }
-                        catch (error){}
+                        catch (error) {}
 
-                        document.getElementById("overlaytext").innerHTML = "Device is busy, please wait.<br><br>Current step: " + _xhttp.responseText;
+                        document.getElementById("overlaytext").innerHTML = "Device is busy, please wait.<br><br>Current step: " + _responseText;
                         console.log("Device is busy, waiting 5s then checking again...");
                         await sleep(2000);
                     }
@@ -713,7 +713,7 @@
 
             async function task() {
                 while (true) {
-                    var xhttp = new XMLHttpRequest();
+                    
 					
                     if (durchlaufe > 10) {
 						document.getElementById("overlay").style.display = "none";
@@ -721,28 +721,28 @@
                         return;
                     }					
 
+                    var responseText = "";
                     try {
-                        xhttp.open("GET", url, false);
-                        xhttp.send();
-                    } catch (error){}				
+                        const response = await fetch(url);
+                        responseText = await response.text();
+                    } catch (error) {}				
             
-                    if (xhttp.responseText == "CamSettingsSet") {
+                    if (responseText == "CamSettingsSet") {
 						document.getElementById("overlay").style.display = "none";
                         firework.launch('Cam Settings saved', 'success', 5000);
                         return;
                     }
                     else {
                         // Get status
-                        var _xhttp = new XMLHttpRequest();
-						durchlaufe = durchlaufe + 1;
-						
+                        var statusText = "";
+                        durchlaufe = durchlaufe + 1;
                         try {
-                            _xhttp.open("GET", domainname + "/statusflow", false);
-                            _xhttp.send();
+                            const statusResponse = await fetch(domainname + "/statusflow");
+                            statusText = await statusResponse.text();
                         }
-                        catch (error){}
+                        catch (error) {}
 
-                        document.getElementById("overlaytext").innerHTML = "Device is busy, plase waiting...<br><br>Current step: " + _xhttp.responseText;
+                        document.getElementById("overlaytext").innerHTML = "Device is busy, plase waiting...<br><br>Current step: " + _responseText;
                         console.log("Device is busy, waiting 2s then checking again...");
                         await sleep(2000);
                     }
@@ -828,7 +828,7 @@
             document.getElementById("startreference").disabled = false;                                  
         }
 
-        function SaveReference(){
+        async function SaveReference(){
             param["Alignment"]["InitialRotate"].value1 = (Number(document.getElementById("PreRotateAngle_value1").value) + 
                                                             Number(document.getElementById("FineRotate_value1").value)).toFixed(1);
 
@@ -858,9 +858,9 @@
             drawRotated(false);
 
             WriteConfigININew();
-            SaveConfigToServer(domainname);    
+            await SaveConfigToServer(domainname);    
 
-            SaveCanvasToImage(canvas, "/config/reference.jpg", true, domainname);
+            await SaveCanvasToImage(canvas, "/config/reference.jpg", true, domainname);
             				
             camSettingsSet();
             
@@ -868,10 +868,10 @@
             firework.launch('Reference image configuration saved', 'success', 5000);
         }
 
-        function init() {
+        async function init() {
             openDescription();		
 	
-            if (!loadConfig(domainname)) {
+            if (!await loadConfig(domainname)) {
 				firework.launch('Configuration could not be loaded! Please reload the page!', 'danger', 30000);
 				return;
             }		
@@ -912,16 +912,16 @@
             imageObj.src = dataURL;
         }
 
-        function SaveCanvasToImage(_canvas, _filename, _delete = true, _domainname = ""){
+        async function SaveCanvasToImage(_canvas, _filename, _delete = true, _domainname = ""){
             var JPEG_QUALITY=0.8;
             var dataUrl = _canvas.toDataURL('image/jpeg', JPEG_QUALITY);	
             var rtn = dataURLtoBlob(dataUrl);
 
             if (_delete) {
-                FileDeleteOnServer(_filename, _domainname);
+                await FileDeleteOnServer(_filename, _domainname);
             }
 
-            FileSendContent(rtn, _filename, _domainname);
+            return await FileSendContent(rtn, _filename, _domainname);
         }
 
         function dataURLtoBlob(dataurl) {
