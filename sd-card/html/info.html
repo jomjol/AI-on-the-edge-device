@@ -19,8 +19,10 @@
   }
 
   table {
+    width: 600px;
     max-width: 100%;
     min-width: 600px;
+    table-layout: fixed;
     border-collapse: collapse;
     margin-bottom: 20px;
   }
@@ -205,7 +207,7 @@ Copyright &copy; 2020 - 2024 by <a href="https://github.com/jomjol/AI-on-the-edg
     
                     setOutput("starttime", formatStartTime(info.starttime));
                     setOutput("uptime", info.uptime);
-                    setOutput("firmware", info.firmware);
+                    setOutput("firmware", info.firmwareVersion || info.firmware);
                     setOutput("build-time", formatBuildTime(info.buildtime));
                     setOutput("web-ui", info.html);
     
