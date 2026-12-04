@@ -352,7 +352,10 @@ The following settings are only used for easier setup, they are <b>not</b> persi
         //_zwcat = getConfigCategory();
         cofcat["Analog"]["enabled"] = document.getElementById("Category_Analog_enabled").checked;
         WriteConfigININew();
-        await SaveConfigToServer(domainname);
+        if (!await SaveConfigToServer(domainname)) {
+            firework.launch('Configuration could not be saved!', 'danger', 10000);
+            return;
+        }
         UpdateROIs();
         document.getElementById("saveroi").disabled = true;
 
