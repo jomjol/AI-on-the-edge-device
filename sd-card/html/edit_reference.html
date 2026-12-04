@@ -607,7 +607,7 @@
                         }
                         catch (error) {}
 
-                        document.getElementById("overlaytext").innerHTML = "Device is busy, please wait.<br><br>Current step: " + _responseText;
+                        document.getElementById("overlaytext").innerHTML = "Device is busy, please wait.<br><br>Current step: " + statusText;
                         console.log("Device is busy, waiting 5s then checking again...");
                         await sleep(2000);
                     }
@@ -742,7 +742,7 @@
                         }
                         catch (error) {}
 
-                        document.getElementById("overlaytext").innerHTML = "Device is busy, plase waiting...<br><br>Current step: " + _responseText;
+                        document.getElementById("overlaytext").innerHTML = "Device is busy, plase waiting...<br><br>Current step: " + statusText;
                         console.log("Device is busy, waiting 2s then checking again...");
                         await sleep(2000);
                     }
