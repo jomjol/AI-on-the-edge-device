@@ -7,49 +7,54 @@ var NUMBERS = new Array(0);
 var REFERENCES = new Array(0);
 
 var editFlowListsCache = null;
+var editFlowListsPromise = null;
 
-function getEditFlowLists() {
+async function getEditFlowLists() {
     if (editFlowListsCache !== null) {
         return editFlowListsCache;
     }
 
-    editFlowListsCache = { numbers: "", data: "", tflite: "" };
-    var xhttp = new XMLHttpRequest();
+    if (editFlowListsPromise === null) {
+        editFlowListsPromise = (async function () {
+            var lists = { numbers: "", data: "", tflite: "" };
 
-    try {
-        xhttp.open("GET", getDomainname() + '/editflow?task=lists', false);
-        xhttp.send();
+            try {
+                const response = await fetch(getDomainname() + "/editflow?task=lists");
+                if (!response.ok) {
+                    throw new Error(response.status + " " + response.statusText);
+                }
 
-        if (xhttp.status >= 200 && xhttp.status < 300) {
-            var response = JSON.parse(xhttp.responseText);
-            if (response && typeof response === "object") {
-                editFlowListsCache.numbers = typeof response.numbers === "string" ? response.numbers : "";
-                editFlowListsCache.data = typeof response.data === "string" ? response.data : "";
-                editFlowListsCache.tflite = typeof response.tflite === "string" ? response.tflite : "";
+                const data = await response.json();
+                if (data && typeof data === "object") {
+                    lists.numbers = typeof data.numbers === "string" ? data.numbers : "";
+                    lists.data = typeof data.data === "string" ? data.data : "";
+                    lists.tflite = typeof data.tflite === "string" ? data.tflite : "";
+                }
+            } catch (error) {
+                console.warn("Unable to load configuration lists:", error);
             }
-        } else {
-            console.warn("Unable to load configuration lists:", xhttp.status, xhttp.statusText);
-        }
-    } catch (error) {
-        console.warn("Unable to load configuration lists:", error);
+
+            editFlowListsCache = lists;
+            return lists;
+        })();
     }
 
-    return editFlowListsCache;
+    return await editFlowListsPromise;
 }
 
-function getNUMBERSList() {
-    return getEditFlowLists().numbers.split("\t");
+async function getNUMBERSList() {
+    return (await getEditFlowLists()).numbers.split("\t");
 }
 
-function getDATAList() {
-    var datalist = getEditFlowLists().data.split("\t");
+async function getDATAList() {
+    var datalist = (await getEditFlowLists()).data.split("\t");
     datalist.pop();
     datalist.sort();
     return datalist;
 }
 
-function getTFLITEList() {
-    var tflitelist = getEditFlowLists().tflite.split("\t");
+async function getTFLITEList() {
+    var tflitelist = (await getEditFlowLists()).tflite.split("\t");
     tflitelist.sort();
     return tflitelist;
 }
@@ -661,23 +666,14 @@ function isCommented(input) {
     return [isComment, input];
 }    
 
-function SaveConfigToServer(_domainname){
-    // leere Zeilen am Ende löschen
-    var zw = config_split.length - 1;
-	 
-    while (config_split[zw] == "") {
+async function SaveConfigToServer(_domainname) {
+    while (config_split.length > 0 && config_split[config_split.length - 1] === "") {
         config_split.pop();
     }
 
-    var config_gesamt = "";
-	 
-    for (var i = 0; i < config_split.length; ++i)
-    {
-        config_gesamt = config_gesamt + config_split[i] + "\n";
-    } 
-
-    FileDeleteOnServer("/config/config.ini", _domainname);
-    FileSendContent(config_gesamt, "/config/config.ini", _domainname);          
+    config_gesamt = config_split.join("\n") + "\n";
+    await FileDeleteOnServer("/config/config.ini", _domainname);
+    return await FileSendContent(config_gesamt, "/config/config.ini", _domainname);
 }
 
 function getConfig() {
@@ -772,17 +768,17 @@ function getNUMBERS(_name, _type, _create = true) {
     return neuroi;
 }
 
-function CopyReferenceToImgTmp(_domainname) {
-    for (index = 0; index < 2; ++index) {
-        _filenamevon = REFERENCES[index]["name"];
-        _filenamenach = _filenamevon.replace("/config/", "/img_tmp/");
-        FileDeleteOnServer(_filenamenach, _domainname);
-        FileCopyOnServer(_filenamevon, _filenamenach, _domainname);
-     
-        _filenamevon = _filenamevon.replace(".jpg", "_org.jpg");
-        _filenamenach = _filenamenach.replace(".jpg", "_org.jpg");
-        FileDeleteOnServer(_filenamenach, _domainname);
-        FileCopyOnServer(_filenamevon, _filenamenach, _domainname);
+async function CopyReferenceToImgTmp(_domainname) {
+    for (var index = 0; index < 2; ++index) {
+        var filenameSource = REFERENCES[index]["name"];
+        var filenameTarget = filenameSource.replace("/config/", "/img_tmp/");
+        await FileDeleteOnServer(filenameTarget, _domainname);
+        await FileCopyOnServer(filenameSource, filenameTarget, _domainname);
+
+        filenameSource = filenameSource.replace(".jpg", "_org.jpg");
+        filenameTarget = filenameTarget.replace(".jpg", "_org.jpg");
+        await FileDeleteOnServer(filenameTarget, _domainname);
+        await FileCopyOnServer(filenameSource, filenameTarget, _domainname);
     }
 }
 
@@ -790,43 +786,33 @@ function GetReferencesInfo(){
     return REFERENCES;
 }
 
-function UpdateConfigReferences(_domainname){
+async function UpdateConfigReferences(_domainname) {
     for (var index = 0; index < 2; ++index) {
-        _filenamenach = REFERENCES[index]["name"];
-        _filenamevon = _filenamenach.replace("/config/", "/img_tmp/");
-        FileDeleteOnServer(_filenamenach, _domainname);
-        FileCopyOnServer(_filenamevon, _filenamenach, _domainname);
-     
-        _filenamenach = _filenamenach.replace(".jpg", "_org.jpg");
-        _filenamevon = _filenamevon.replace(".jpg", "_org.jpg");
-        FileDeleteOnServer(_filenamenach, _domainname);
-        FileCopyOnServer(_filenamevon, _filenamenach, _domainname);
+        var filenameTarget = REFERENCES[index]["name"];
+        var filenameSource = filenameTarget.replace("/config/", "/img_tmp/");
+        await FileDeleteOnServer(filenameTarget, _domainname);
+        await FileCopyOnServer(filenameSource, filenameTarget, _domainname);
+
+        filenameTarget = filenameTarget.replace(".jpg", "_org.jpg");
+        filenameSource = filenameSource.replace(".jpg", "_org.jpg");
+        await FileDeleteOnServer(filenameTarget, _domainname);
+        await FileCopyOnServer(filenameSource, filenameTarget, _domainname);
     }
 }
 
-function UpdateConfigReference(_anzneueref, _domainname){
-    var index = 0;
+async function UpdateConfigReference(_anzneueref, _domainname) {
+    var index = (_anzneueref === 2) ? 1 : 0;
+    var filenameTarget = REFERENCES[index]["name"];
+    var filenameSource = filenameTarget.replace("/config/", "/img_tmp/");
 
-    if (_anzneueref == 1) {	
-        index = 0;
-    }
+    await FileDeleteOnServer(filenameTarget, _domainname);
+    await FileCopyOnServer(filenameSource, filenameTarget, _domainname);
 
-    else if (_anzneueref == 2) {
-        index = 1;
-    }
-
-    _filenamenach = REFERENCES[index]["name"];
-    _filenamevon = _filenamenach.replace("/config/", "/img_tmp/");
-
-    FileDeleteOnServer(_filenamenach, _domainname);
-    FileCopyOnServer(_filenamevon, _filenamenach, _domainname);
-
-    _filenamenach = _filenamenach.replace(".jpg", "_org.jpg");
-    _filenamevon = _filenamevon.replace(".jpg", "_org.jpg");
-
-    FileDeleteOnServer(_filenamenach, _domainname);
-    FileCopyOnServer(_filenamevon, _filenamenach, _domainname);
-}	
+    filenameTarget = filenameTarget.replace(".jpg", "_org.jpg");
+    filenameSource = filenameSource.replace(".jpg", "_org.jpg");
+    await FileDeleteOnServer(filenameTarget, _domainname);
+    await FileCopyOnServer(filenameSource, filenameTarget, _domainname);
+}
 
 function getNUMBERInfo(){
      return NUMBERS;
