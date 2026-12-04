@@ -13,5 +13,6 @@ void delete_all_in_directory(std::string _directory);
 esp_err_t get_tflite_file_handler(httpd_req_t *req);
 esp_err_t get_data_file_handler(httpd_req_t *req);
 esp_err_t get_numbers_file_handler(httpd_req_t *req);
+esp_err_t get_editflow_lists_file_handler(httpd_req_t *req);
 
 #endif // SERVERFILE_H

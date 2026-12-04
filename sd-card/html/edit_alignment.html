@@ -234,19 +234,23 @@
                     WriteConfigININew();
     
                     if (neueref1 == 1 && neueref2 == 1) {
-                        UpdateConfigReferences(domainname);
+                        await UpdateConfigReferences(domainname);
                     }
                     else if (neueref1 == 1) {
                         var anzneueref = 1;
-                        UpdateConfigReference(anzneueref, domainname);
+                        await UpdateConfigReference(anzneueref, domainname);
                     }
                     else if (neueref2 == 1) {
                         var anzneueref = 2;
-                        UpdateConfigReference(anzneueref, domainname);
+                        await UpdateConfigReference(anzneueref, domainname);
                     }
 
-                    SaveConfigToServer(domainname);
-            
+                    if (!await SaveConfigToServer(domainname)) {
+                        document.getElementById("overlay").style.display = "none";
+                        firework.launch('Alignment marker configuration could not be saved!', 'danger', 10000);
+                        return;
+                    }
+
                     document.getElementById("updatemarker").disabled = false;
                     // document.getElementById("savemarker").disabled = true;
                     // document.getElementById("enhancecontrast").disabled = true;
@@ -291,7 +295,7 @@
                         return;
                     }
 		
-                    var ret = MakeRefImageZW(refInfo[aktindex], enhanceCon, domainname);
+                    var ret = await MakeRefImageZW(refInfo[aktindex], enhanceCon, domainname);
 			
                     if (ret) {
                         UpdateReference();
@@ -307,16 +311,14 @@
                     }
                     else {
                         // Get status
-                        var xhttp = new XMLHttpRequest();
+                        var statusText = "";
                         durchlaufe = durchlaufe + 1;
-				
                         try {
-                            xhttp.open("GET", domainname + "/statusflow", false);
-                            xhttp.send();
+                            const response = await fetch(domainname + "/statusflow");
+                            statusText = await response.text();
                         }
-                        catch (error){}
-
-                        document.getElementById("overlaytext").innerHTML = "Device is busy, waiting for the current round to finish and the flow to pause...<br><br>Current step: " + xhttp.responseText;
+                        catch (error) {}
+                        document.getElementById("overlaytext").innerHTML = "Device is busy, waiting for the current round to finish and the flow to pause...<br><br>Current step: " + statusText;
                         console.log("Device is busy, waiting 5s then checking again...");
                         await sleep(5000);
                     }
@@ -419,7 +421,7 @@
             draw();
         }	
 	
-        function init() {
+        async function init() {
             openDescription();
 	
             document.getElementById("updatemarker").disabled = false;
@@ -429,7 +431,7 @@
             EnDisableItem(false, "savemarker", true);
             EnDisableItem(false, "enhancecontrast", true);
 
-            if (!loadConfig(domainname)) {
+            if (!await loadConfig(domainname)) {
                 firework.launch('Configuration could not be loaded! Please reload the page!', 'danger', 30000);
                 return;
             }
@@ -484,7 +486,7 @@
                         return;
                     }
 
-                    var ret = MakeRefImageZW(refInfo[aktindex], enhanceCon, domainname);
+                    var ret = await MakeRefImageZW(refInfo[aktindex], enhanceCon, domainname);
             
                     if (ret) {
                         UpdateReference();
@@ -508,16 +510,14 @@
                     }
                     else {
                         // Get status
-                        var xhttp = new XMLHttpRequest();
+                        var statusText = "";
                         durchlaufe = durchlaufe + 1;
-				
                         try {
-                            xhttp.open("GET", domainname + "/statusflow", false);
-                            xhttp.send();
+                            const response = await fetch(domainname + "/statusflow");
+                            statusText = await response.text();
                         }
-                        catch (error){}
-
-                        document.getElementById("overlaytext").innerHTML = "Device is busy, waiting for the current round to finish and the flow to pause...<br><br>Current step: " + xhttp.responseText;
+                        catch (error) {}
+                        document.getElementById("overlaytext").innerHTML = "Device is busy, waiting for the current round to finish and the flow to pause...<br><br>Current step: " + statusText;
                         console.log("Device is busy, waiting 5s then checking again...");
                         await sleep(5000);
                     }

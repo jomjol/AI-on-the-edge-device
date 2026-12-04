@@ -2,6 +2,16 @@
 #include "read_wlanini.h"
 #include <esp_tls_crypto.h>
 #include <esp_log.h>
+#include <string>
+#include "esp_timer.h"
+#include "ClassLogFile.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include <new>
+#include <cstring>
+#include <string.h>
 
 
 #define HTTPD_401 "401 UNAUTHORIZED"
@@ -15,10 +25,157 @@ typedef struct {
 
 basic_auth_info_t basic_auth_info = { NULL, NULL };
 
+// Camera operations share one physical camera. A single worker serializes
+// long-running camera responses outside the HTTP server task. A short queue
+// lets a capture wait behind a live-stream request without blocking /info.
+static QueueHandle_t cameraAsyncRequestQueue = NULL;
+static SemaphoreHandle_t cameraAsyncRequestSlot = NULL;
+
+struct AsyncCameraHttpRequest
+{
+    httpd_req_t *request;
+    basic_auth_async_handler_t handler;
+    char handlerName[32];
+    char uri[128];
+    int64_t startUs;
+};
+
+static void async_camera_http_request_task(void *argument)
+{
+    (void)argument;
+    AsyncCameraHttpRequest work = {};
+
+    while (cameraAsyncRequestQueue != NULL &&
+           xQueueReceive(cameraAsyncRequestQueue, &work, portMAX_DELAY) == pdTRUE)
+    {
+        const esp_err_t result = work.handler(work.request);
+        const int64_t elapsedUs = esp_timer_get_time() - work.startUs;
+
+        LogFile.WriteToFile(ESP_LOG_WARN, TAG,
+                            std::string("Async camera HTTP request: ") + work.handlerName +
+                            " " + work.uri + " took " +
+                            std::to_string(static_cast<long long>(elapsedUs / 1000)) +
+                            " ms (result=" + std::to_string(static_cast<int>(result)) + ")");
+
+        // Complete the async request on every worker exit path so the HTTP server
+        // can release the socket and accept subsequent requests.
+        httpd_req_async_handler_complete(work.request);
+        if (cameraAsyncRequestSlot != NULL) {
+            xSemaphoreGive(cameraAsyncRequestSlot);
+        }
+    }
+    vTaskDelete(NULL);
+}
+
+esp_err_t dispatch_camera_http_request_async(httpd_req_t *req,
+                                              basic_auth_async_handler_t handler,
+                                              const char *handler_name)
+{
+    if (req == NULL || handler == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (cameraAsyncRequestQueue == NULL || cameraAsyncRequestSlot == NULL ||
+        xSemaphoreTake(cameraAsyncRequestSlot, 0) != pdTRUE) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_sendstr(req, "Camera is busy with another capture or stream");
+        return ESP_OK;
+    }
+
+    httpd_req_t *asyncRequest = NULL;
+    const esp_err_t copyResult = httpd_req_async_handler_begin(req, &asyncRequest);
+    if (copyResult != ESP_OK) {
+        xSemaphoreGive(cameraAsyncRequestSlot);
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_sendstr(req, "Could not queue camera request");
+        return ESP_OK;
+    }
+
+    AsyncCameraHttpRequest work = {};
+    work.request = asyncRequest;
+    work.handler = handler;
+    strlcpy(work.handlerName, handler_name != NULL ? handler_name : "camera",
+            sizeof(work.handlerName));
+    strlcpy(work.uri, asyncRequest->uri, sizeof(work.uri));
+    work.startUs = esp_timer_get_time();
+
+    if (xQueueSend(cameraAsyncRequestQueue, &work, 0) != pdTRUE) {
+        // Restore ownership of the socket before returning a busy response.
+        httpd_req_async_handler_complete(asyncRequest);
+        xSemaphoreGive(cameraAsyncRequestSlot);
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_sendstr(req, "Camera request queue is full");
+    }
+
+    return ESP_OK;
+}
+
+// All URI handlers are registered through APPLY_BASIC_AUTH_FILTER. Measuring here
+// gives us a common duration for every HTTP endpoint, including static HTML/CSS/JS
+// and image handlers. Time spent waiting in the ESP-IDF server queue is not included.
+class HttpRequestTiming
+{
+public:
+    explicit HttpRequestTiming(httpd_req_t *request)
+        : uri(request->uri),
+          method(request->method == HTTP_GET ? "GET" :
+                 request->method == HTTP_POST ? "POST" :
+                 request->method == HTTP_PUT ? "PUT" :
+                 request->method == HTTP_DELETE ? "DELETE" : "OTHER"),
+          startUs(esp_timer_get_time())
+    {
+    }
+
+    ~HttpRequestTiming()
+    {
+        const int64_t elapsedUs = esp_timer_get_time() - startUs;
+        // Catch noticeable handler stalls without logging every normal poll.
+        if (elapsedUs >= 100000)
+        {
+            LogFile.WriteToFile(ESP_LOG_WARN, TAG,
+                                std::string("Slow HTTP request: ") + method + " " + uri +
+                                " handler time " +
+                                std::to_string(static_cast<long long>(elapsedUs / 1000)) + " ms");
+        }
+    }
+
+private:
+    std::string uri;
+    const char *method;
+    int64_t startUs;
+};
+
 void init_basic_auth() {
     if (!wlan_config.http_username.empty() && !wlan_config.http_password.empty()) {
         basic_auth_info.username = wlan_config.http_username.c_str();
         basic_auth_info.password = wlan_config.http_password.c_str();
+    }
+
+    if (cameraAsyncRequestQueue == NULL) {
+        cameraAsyncRequestQueue = xQueueCreate(1, sizeof(AsyncCameraHttpRequest));
+        cameraAsyncRequestSlot = xSemaphoreCreateBinary();
+        if (cameraAsyncRequestSlot != NULL) {
+            xSemaphoreGive(cameraAsyncRequestSlot);
+        }
+        if (cameraAsyncRequestQueue == NULL || cameraAsyncRequestSlot == NULL) {
+            if (cameraAsyncRequestQueue != NULL) {
+                vQueueDelete(cameraAsyncRequestQueue);
+                cameraAsyncRequestQueue = NULL;
+            }
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG,
+                                "Failed to create asynchronous camera request queue/slot");
+            return;
+        }
+
+        if (xTaskCreatePinnedToCore(async_camera_http_request_task, "camera_http",
+                                    8 * 1024, NULL, tskIDLE_PRIORITY + 3,
+                                    NULL, 1) != pdPASS) {
+            vQueueDelete(cameraAsyncRequestQueue);
+            cameraAsyncRequestQueue = NULL;
+            vSemaphoreDelete(cameraAsyncRequestSlot);
+            cameraAsyncRequestSlot = NULL;
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG,
+                                "Failed to start asynchronous camera request worker");
+        }
     }
 }
 
@@ -50,6 +207,7 @@ static char *http_auth_basic(const char *username, const char *password)
 
 esp_err_t basic_auth_request_filter(httpd_req_t *req, esp_err_t original_handler(httpd_req_t *))
 {
+    HttpRequestTiming requestTiming(req);
     char *buf = NULL;
     size_t buf_len = 0;
     esp_err_t ret = ESP_OK;

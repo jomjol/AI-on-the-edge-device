@@ -44,10 +44,10 @@ p {font-size: 1em;}
 
     <script type="text/javascript">
    
-    function reboot() {
+    async function reboot() {
         if (confirm("Do you want to abort the setup mode and switch to regular web interface?")) {
             domainname = getDomainname(); 
-            if (!loadConfig(domainname)) {
+            if (!await loadConfig(domainname)) {
                 firework.launch('Setup mode could not be deactivated! Please try again!', 'danger', 30000);
                 return;
             } 
@@ -57,7 +57,10 @@ p {font-size: 1em;}
             param["System"]["SetupMode"]["value1"] = "false";
 
             WriteConfigININew();
-            SaveConfigToServer(domainname);    
+            if (!await SaveConfigToServer(domainname)) {
+                firework.launch('Setup mode could not be saved!', 'danger', 10000);
+                return;
+            }    
 
             var stringota = getDomainname() + "/reboot";
             parent.location = stringota;

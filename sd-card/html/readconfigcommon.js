@@ -1,30 +1,20 @@
-function SaveConfigToServer(_domainname){
-     // leere Zeilen am Ende löschen
-     var zw = config_split.length - 1;
-	 
-     while (config_split[zw] == "") {
-          config_split.pop();
-     }
+async function SaveConfigToServer(_domainname) {
+    while (config_split.length > 0 && config_split[config_split.length - 1] === "") {
+        config_split.pop();
+    }
 
-     var config_gesamt = "";
-	 
-     for (var i = 0; i < config_split.length; ++i)
-     {
-          config_gesamt = config_gesamt + config_split[i] + "\n";
-     } 
-
-     FileDeleteOnServer("/config/config.ini", _domainname);
-
-     FileSendContent(config_gesamt, "/config/config.ini", _domainname);          
+    config_gesamt = config_split.join("\n") + "\n";
+    await FileDeleteOnServer("/config/config.ini", _domainname);
+    return await FileSendContent(config_gesamt, "/config/config.ini", _domainname);
 }
 
-function UpdateConfig(zw, _index, _enhance, _domainname){
-     var namezw = zw["name"];
-     FileCopyOnServer("/img_tmp/ref_zw.jpg", namezw, _domainname);
-     var namezw = zw["name"].replace(".jpg", "_org.jpg");
-     FileCopyOnServer("/img_tmp/ref_zw_org.jpg", namezw, _domainname);     
-}
+async function UpdateConfig(zw, _index, _enhance, _domainname) {
+    var namezw = zw["name"];
+    await FileCopyOnServer("/img_tmp/ref_zw.jpg", namezw, _domainname);
 
+    namezw = zw["name"].replace(".jpg", "_org.jpg");
+    await FileCopyOnServer("/img_tmp/ref_zw_org.jpg", namezw, _domainname);
+}
 
 function createReader(file) {
      var image = new Image();
@@ -132,21 +122,22 @@ function getConfig() {
 }
 
      
-function loadConfig(_domainname) {
-    var xhttp = new XMLHttpRequest();
-    
-	try {
-        url = _domainname + '/fileserver/config/config.ini';     
-        xhttp.open("GET", url, false);
-        xhttp.send();
-        config_gesamt = xhttp.responseText;
-        config_gesamt = config_gesamt.replace("InitalRotate", "InitialRotate");         // Korrigiere Schreibfehler in config.ini !!!!!
-    } catch (error) {}
-    
-	return true;
+async function loadConfig(_domainname) {
+    try {
+        const response = await fetch(_domainname + "/fileserver/config/config.ini");
+        if (!response.ok) {
+            console.warn("Could not load configuration:", response.status, response.statusText);
+            return false;
+        }
+
+        config_gesamt = (await response.text()).replace("InitalRotate", "InitialRotate");
+        return true;
+    } catch (error) {
+        console.warn("Could not load configuration:", error);
+        return false;
+    }
 }
 
-     
 function dataURLtoBlob(dataurl) {
     var arr = dataurl.split(','), mime = arr[0].match(/:(.*?);/)[1],
           bstr = atob(arr[1]), n = bstr.length, u8arr = new Uint8Array(n);
@@ -159,101 +150,77 @@ function dataURLtoBlob(dataurl) {
 }	
  
 
-function FileCopyOnServer(_source, _target, _domainname = "") {
-    url = _domainname + "/editflow?task=copy&in=" + _source + "&out=" + _target;
-    var xhttp = new XMLHttpRequest();  
-    
-	try {
-        xhttp.open("GET", url, false);
-        xhttp.send();
-	} catch (error) {}
-}
-
-
-function FileDeleteOnServer(_filename, _domainname = "") {
-    var xhttp = new XMLHttpRequest();
-    var okay = false;
-
-    xhttp.onreadystatechange = function() {
-        if (xhttp.readyState == 4) {
-            if (xhttp.status == 200) {
-                okay = true;
-            } 
-			else if (xhttp.status == 0) {
-				// firework.launch('Server closed the connection abruptly!', 'danger', 30000);
-				// location.reload()
-            } 
-			else {
-				// firework.launch('An error occured: ' + xhttp.responseText, 'danger', 30000);
-				// location.reload()
-            }
-        }
-    };
-     
-	try {
-        var url = _domainname + "/delete" + _filename;
-        xhttp.open("POST", url, false);
-        xhttp.send();
-    } catch (error) {}
-
-    return okay;
-}
-
-
-function FileSendContent(_content, _filename, _domainname = "") {
-    var xhttp = new XMLHttpRequest();  
-    var okay = false;
-
-    xhttp.onreadystatechange = function() {
-        if (xhttp.readyState == 4) {
-            if (xhttp.status == 200) {
-                okay = true;
-            } 
-			else if (xhttp.status == 0) {
-				firework.launch('Server closed the connection abruptly!', 'danger', 30000);
-            } 
-			else {
-				firework.launch('An error occured: ' + xhttp.responseText, 'danger', 30000);
-            }
-        }
-    };
-
+async function FileCopyOnServer(_source, _target, _domainname = "") {
     try {
-        upload_path = _domainname + "/upload" + _filename;
-        xhttp.open("POST", upload_path, false);
-        xhttp.send(_content);
-    } catch (error) {}
-	
-    return okay;        
-}
-
-
-function MakeRefImageZW(zw, _enhance, _domainname){
-    var _filename = zw["name"].replace("/config/", "/img_tmp/");
-	 
-    var url = _domainname + "/editflow?task=cutref&in=/config/reference.jpg&out=" + _filename + "&x=" + zw["x"] + "&y="  + zw["y"] + "&dx=" + zw["dx"] + "&dy=" + zw["dy"];
-     
-    if (_enhance == true){
-        url = url + "&enhance=true";
-    }
-
-    var xhttp = new XMLHttpRequest();  
-     
-    try {
-        xhttp.open("GET", url, false);
-        xhttp.send();
-    } catch (error){}
-
-    if (xhttp.responseText == "CutImage Done") {
-        if (_enhance == true) {
-            firework.launch('Image Contrast got enhanced', 'success', 5000);
+        const url = _domainname + "/editflow?task=copy&in=" + _source + "&out=" + _target;
+        const response = await fetch(url);
+        if (!response.ok) {
+            console.warn("File copy failed:", response.status, response.statusText);
         }
-        else {
-            firework.launch('Alignment Marker have been updated', 'success', 5000);
-        }
-        return true;
-    }
-    else {
+        return response.ok;
+    } catch (error) {
+        console.warn("File copy failed:", error);
         return false;
     }
 }
+
+async function FileDeleteOnServer(_filename, _domainname = "") {
+    try {
+        const response = await fetch(_domainname + "/delete" + _filename, { method: "POST" });
+        if (!response.ok) {
+            console.warn("File delete failed:", response.status, response.statusText);
+        }
+        return response.ok;
+    } catch (error) {
+        console.warn("File delete failed:", error);
+        return false;
+    }
+}
+
+async function FileSendContent(_content, _filename, _domainname = "") {
+    try {
+        const response = await fetch(_domainname + "/upload" + _filename, {
+            method: "POST",
+            body: _content
+        });
+        if (!response.ok) {
+            firework.launch("An error occurred while saving the file: " + response.statusText, "danger", 30000);
+        }
+        return response.ok;
+    } catch (error) {
+        firework.launch("Failed to send file to device: " + error, "danger", 30000);
+        return false;
+    }
+}
+
+async function MakeRefImageZW(zw, _enhance, _domainname) {
+    var _filename = zw["name"].replace("/config/", "/img_tmp/");
+    var url = _domainname + "/editflow?task=cutref&in=/config/reference.jpg&out=" + _filename +
+        "&x=" + zw["x"] + "&y=" + zw["y"] + "&dx=" + zw["dx"] + "&dy=" + zw["dy"];
+
+    if (_enhance === true) {
+        url += "&enhance=true";
+    }
+
+    try {
+        const response = await fetch(url);
+        if (!response.ok) {
+            console.warn("Reference image update failed:", response.status, response.statusText);
+            return false;
+        }
+
+        if ((await response.text()) === "CutImage Done") {
+            firework.launch(
+                _enhance === true ? "Image Contrast got enhanced" : "Alignment Marker have been updated",
+                "success",
+                5000
+            );
+            return true;
+        }
+    } catch (error) {
+        console.warn("Reference image update failed:", error);
+    }
+
+    return false;
+}
+

@@ -66,36 +66,37 @@
                 <button class="button" onClick="window.location.href = 'graph.html?v=$COMMIT_HASH'">Show Graph</button>
             </div>
           </div>
-    </body>
+    
 
     <script>  
-        function reload() {
-            document.getElementById('data').innerHTML += "<br><b>Reloading...<b><br><br>";
-            window.scrollBy(0,document.body.scrollHeight);
-            funcRequest(getDomainname() + '/data');
-        } 
-
-        async function funcRequest(url){
-            await fetch(url)
-            .then((res) => {
-                if (!res.ok) {
-                    document.getElementById("data").innerHTML = "HTTP error " + res.status;
-                }
-
-                return res.text();
-            })
-            .then((data) => {
-                document.getElementById('data').innerHTML = "<br>" + data.split("\n").join("\n<br>") + "&nbsp;";
-
+            function reload() {
+                document.getElementById('data').innerHTML += "<br><b>Reloading...</b><br><br>";
                 window.scrollBy(0,document.body.scrollHeight);
-
-            })
-            .catch((err) => {
-                document.getElementById("data").innerHTML = err;
-            });
-        }
-
-        funcRequest(getDomainname() + '/data');
-
-    </script>
+                funcRequest(getDomainname() + '/data');
+            } 
+    
+            async function funcRequest(url){
+                await fetch(url)
+                .then((res) => {
+                    if (!res.ok) {
+                        document.getElementById("data").innerHTML = "HTTP error " + res.status;
+                    }
+    
+                    return res.text();
+                })
+                .then((data) => {
+                    document.getElementById('data').innerHTML = "<br>" + data.split("\n").join("\n<br>") + "&nbsp;";
+    
+                    window.scrollBy(0,document.body.scrollHeight);
+    
+                })
+                .catch((err) => {
+                    document.getElementById("data").innerHTML = err;
+                });
+            }
+    
+            funcRequest(getDomainname() + '/data');
+    
+        </script>
+</body>
 </html>
