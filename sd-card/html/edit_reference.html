@@ -858,10 +858,16 @@
             drawRotated(false);
 
             WriteConfigININew();
-            await SaveConfigToServer(domainname);    
+            if (!await SaveConfigToServer(domainname)) {
+                firework.launch('Configuration could not be saved!', 'danger', 10000);
+                return;
+            }
 
-            await SaveCanvasToImage(canvas, "/config/reference.jpg", true, domainname);
-            				
+            if (!await SaveCanvasToImage(canvas, "/config/reference.jpg", true, domainname)) {
+                firework.launch('Reference image could not be saved!', 'danger', 10000);
+                return;
+            }
+
             camSettingsSet();
             
             showReference();				
