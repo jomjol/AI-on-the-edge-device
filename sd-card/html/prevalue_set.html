@@ -59,6 +59,7 @@
     }
     </style>
 
+    <link href="firework.css?v=$COMMIT_HASH" rel="stylesheet">
 </head>
 
 <body style="font-family: arial; padding: 0px 10px;">
@@ -129,125 +130,118 @@
         </tr>	 
     </table>
 
-</body>
-</html>
-
-<link href="firework.css?v=$COMMIT_HASH" rel="stylesheet">
-<script type="text/javascript" src="jquery-3.6.0.min.js?v=$COMMIT_HASH"></script>  
-<script type="text/javascript" src="firework.js?v=$COMMIT_HASH"></script>
-
-<script type="text/javascript" src="common.js?v=$COMMIT_HASH"></script> 
-<script type="text/javascript" src="readconfigcommon.js?v=$COMMIT_HASH"></script>  
-<script type="text/javascript" src="readconfigparam.js?v=$COMMIT_HASH"></script>  
-
-<script type="text/javascript">
- 	var domainname = getDomainname(); 
-  var	NUMBERS;
-
-function setprevalue() {
-	var inputVal = document.getElementById("myInput").value;
-	var sel = document.getElementById("Numbers_value1");
-	var _number = sel.options[sel.selectedIndex].text;  
-	inputVal = inputVal.replace(",", ".");
-  	var xhttp = new XMLHttpRequest();
-    try {
-          url = domainname + "/setPreValue?value=" + inputVal + "&numbers=" + _number;     
-          xhttp.open("GET", url, false);
-          xhttp.send();
-          response = xhttp.responseText;
-          document.getElementById("result").innerHTML=response;
-          firework.launch('New \"previous value\" set', 'success', 5000);
-     }
-    catch (error)
-    {
-      firework.launch('Failed to get data from device!', 'danger', 30000);
-    }
-}
-
-function loadPrevalue(_domainname) {
-  // Get current Pre Value
-  var sel = document.getElementById("Numbers_value1");
-  var _number = sel.options[sel.selectedIndex].text;
-
-  var xhttp = new XMLHttpRequest();
-  try {
-      url = _domainname + '/setPreValue?numbers=' + _number;
-      xhttp.open("GET", url, false);
-      xhttp.send();
-      response = xhttp.responseText;
-      document.getElementById("prevalue").innerHTML=response;
-  }
-  catch (error)
-  {
-    firework.launch('Failed to get data from device!', 'danger', 30000);
-  }
-
-  // Get current RAW Value
-  var sel = document.getElementById("Numbers_value1");
-  var _number = sel.options[sel.selectedIndex].text;
-
-  var xhttp = new XMLHttpRequest();
-  try {
-    url = _domainname + '/value?all=true&type=raw';
-    xhttp.open("GET", url, false);
-    xhttp.send();
-    response = xhttp.responseText;
-
-    lines = response.split(/\r?\n/);
-
-    lines.forEach(function(line) {
-      arr = line.split("\t");
-      if (_number == arr[0]) {
-        document.getElementById("myInput").value = Number(arr[1]);
-        return;
-      }
-    });
-  }
-  catch (error)
-  {
-    firework.launch('Failed to get data from device!', 'danger', 30000);
-  }
-}
 
 
-function numberChanged(){
-  loadPrevalue(domainname);
-}
+    <script type="text/javascript" src="jquery-3.6.0.min.js?v=$COMMIT_HASH"></script>  
+    <script type="text/javascript" src="firework.js?v=$COMMIT_HASH"></script>
+    
+    <script type="text/javascript" src="common.js?v=$COMMIT_HASH"></script> 
+    <script type="text/javascript" src="readconfigcommon.js?v=$COMMIT_HASH"></script>  
+    <script type="text/javascript" src="readconfigparam.js?v=$COMMIT_HASH"></script>  
+    
+    <script type="text/javascript">
+     	var domainname = getDomainname(); 
+      var	NUMBERS;
+    
+    async function setprevalue() {
+        var inputVal = document.getElementById("myInput").value.replace(",", ".");
+        var sel = document.getElementById("Numbers_value1");
+        var number = sel.options[sel.selectedIndex].text;
 
-function UpdateNUMBERS(_sel){
-    zw = getNUMBERInfo();
+        try {
+            var url = domainname + "/setPreValue?value=" + encodeURIComponent(inputVal) +
+                "&numbers=" + encodeURIComponent(number);
+            const response = await fetch(url);
+            const result = await response.text();
+            if (!response.ok) {
+                throw new Error(result || response.statusText);
+            }
 
-    index = 0;
-
-    var _index = document.getElementById("Numbers_value1");
-    while (_index.length){
-        _index.remove(0);
-    }
-
-    for (var i = 0; i < zw.length; ++i){
-        var option = document.createElement("option");
-        option.text = zw[i]["name"];
-        option.value = i;
-        _index.add(option); 
-
-        if (typeof _sel !== 'undefined') {
-            if (zw[i]["name"] == _sel)
-                index = i
+            document.getElementById("result").innerHTML = result;
+            firework.launch('New "previous value" set', 'success', 5000);
+        } catch (error) {
+            console.error("Could not set previous value:", error);
+            firework.launch('Failed to set previous value!', 'danger', 30000);
         }
     }
-    _index.selectedIndex = index;
 
-    loadPrevalue(domainname);
-}
+    async function loadPrevalue(_domainname) {
+        var sel = document.getElementById("Numbers_value1");
+        if (!sel.options.length) {
+            return;
+        }
 
+        var number = sel.options[sel.selectedIndex].text;
 
-function init(){
-  domainname = getDomainname();
-  loadConfig(domainname); 
-  ParseConfig();
-  UpdateNUMBERS();
-  loadPrevalue(domainname);
-}
+        try {
+            var url = _domainname + "/setPreValue?numbers=" + encodeURIComponent(number);
+            const prevalueResponse = await fetch(url);
+            if (!prevalueResponse.ok) {
+                throw new Error(prevalueResponse.statusText);
+            }
+            document.getElementById("prevalue").innerHTML = await prevalueResponse.text();
 
-init();
-</script>
+            const rawResponse = await fetch(_domainname + "/value?all=true&type=raw");
+            if (!rawResponse.ok) {
+                throw new Error(rawResponse.statusText);
+            }
+
+            const lines = (await rawResponse.text()).split(/\r?\n/);
+            for (const line of lines) {
+                const values = line.split("\t");
+                if (number === values[0]) {
+                    document.getElementById("myInput").value = Number(values[1]);
+                    break;
+                }
+            }
+        } catch (error) {
+            console.error("Could not load previous value:", error);
+            firework.launch('Failed to get data from device!', 'danger', 30000);
+        }
+    }
+
+    async function numberChanged() {
+      await loadPrevalue(domainname);
+    }
+    
+    async function UpdateNUMBERS(_sel){
+        zw = getNUMBERInfo();
+    
+        index = 0;
+    
+        var _index = document.getElementById("Numbers_value1");
+        while (_index.length){
+            _index.remove(0);
+        }
+    
+        for (var i = 0; i < zw.length; ++i){
+            var option = document.createElement("option");
+            option.text = zw[i]["name"];
+            option.value = i;
+            _index.add(option); 
+    
+            if (typeof _sel !== 'undefined') {
+                if (zw[i]["name"] == _sel)
+                    index = i
+            }
+        }
+        _index.selectedIndex = index;
+    
+        await loadPrevalue(domainname);
+    }
+    
+    
+    async function init(){
+      domainname = getDomainname();
+      if (!await loadConfig(domainname)) {
+        firework.launch('Configuration could not be loaded! Please reload the page!', 'danger', 30000);
+        return;
+      }
+      ParseConfig();
+      await UpdateNUMBERS();
+    }
+    
+    init().catch(function (error) { console.error('Could not initialize previous value page:', error); });
+    </script>
+</body>
+</html>

@@ -17,10 +17,12 @@
 
 #include "MainFlowControl.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "basic_auth.h"
 #include "esp_chip_info.h"
 
 #include <stdio.h>
+#include <cstring>
 
 #include "Helper.h"
 
@@ -29,9 +31,244 @@ std::string starttime = "";
 
 static const char *TAG = "MAIN SERVER";
 
+// Measure the complete handler lifetime, including response transmission.
+// Only report slow requests to keep diagnostic logging overhead low.
+class HttpHandlerTiming
+{
+public:
+    explicit HttpHandlerTiming(const char *uri)
+        : requestUri(uri), startUs(esp_timer_get_time())
+    {
+    }
+
+    ~HttpHandlerTiming()
+    {
+        const int64_t elapsedUs = esp_timer_get_time() - startUs;
+        if (elapsedUs >= 250000)
+        {
+            LogFile.WriteToFile(ESP_LOG_WARN, TAG,
+                                std::string("Slow HTTP handler: ") + requestUri + " took " +
+                                std::to_string((long long)(elapsedUs / 1000)) + " ms");
+        }
+    }
+
+private:
+    const char *requestUri;
+    int64_t startUs;
+};
+
+// Writes JSON in small chunks so a complete response buffer is never allocated.
+class JsonChunkWriter
+{
+public:
+    explicit JsonChunkWriter(httpd_req_t *request)
+        : req(request), used(0), error(ESP_OK)
+    {
+    }
+
+    void appendLiteral(const char *text)
+    {
+        if (error != ESP_OK || text == nullptr)
+        {
+            return;
+        }
+
+        appendBytes(text, strlen(text));
+    }
+
+    void appendStringField(const char *key, const char *value, bool &firstField)
+    {
+        appendFieldPrefix(key, firstField);
+        appendLiteral("\"");
+        appendEscapedString(value);
+        appendLiteral("\"");
+    }
+
+    void appendNumberField(const char *key, unsigned long long value, bool &firstField)
+    {
+        appendFieldPrefix(key, firstField);
+        appendUnsignedDecimal(value);
+    }
+
+    void appendUnsignedStringField(const char *key, unsigned long long value, bool &firstField)
+    {
+        appendFieldPrefix(key, firstField);
+        appendLiteral("\"");
+        appendUnsignedDecimal(value);
+        appendLiteral("\"");
+    }
+
+    void appendNullField(const char *key, bool &firstField)
+    {
+        appendFieldPrefix(key, firstField);
+        appendLiteral("null");
+    }
+
+    esp_err_t finish()
+    {
+        if (error != ESP_OK)
+        {
+            return error;
+        }
+
+        flush();
+        if (error != ESP_OK)
+        {
+            return error;
+        }
+
+        return httpd_resp_send_chunk(req, nullptr, 0);
+    }
+
+private:
+    static constexpr size_t BUFFER_SIZE = 128;
+
+    httpd_req_t *req;
+    char buffer[BUFFER_SIZE];
+    size_t used;
+    esp_err_t error;
+
+    void flush()
+    {
+        if (error != ESP_OK || used == 0)
+        {
+            return;
+        }
+
+        error = httpd_resp_send_chunk(req, buffer, used);
+        used = 0;
+    }
+
+    void appendBytes(const char *data, size_t length)
+    {
+        if (error != ESP_OK)
+        {
+            return;
+        }
+
+        while (length > 0 && error == ESP_OK)
+        {
+            const size_t available = BUFFER_SIZE - used;
+            const size_t copyLength = (length < available) ? length : available;
+
+            memcpy(buffer + used, data, copyLength);
+            used += copyLength;
+            data += copyLength;
+            length -= copyLength;
+
+            if (used == BUFFER_SIZE)
+            {
+                flush();
+            }
+        }
+    }
+
+    // Avoid printf's optional long-long format support in the ESP-IDF minimal libc.
+    void appendUnsignedDecimal(unsigned long long value)
+    {
+        char digits[20];
+        size_t length = 0;
+        do
+        {
+            digits[length++] = static_cast<char>('0' + (value % 10));
+            value /= 10;
+        } while (value != 0 && length < sizeof(digits));
+
+        while (length > 0 && error == ESP_OK)
+        {
+            const char digit = digits[--length];
+            appendBytes(&digit, 1);
+        }
+    }
+
+    void appendEscapedString(const char *value)
+    {
+        if (error != ESP_OK) return;
+        if (value == nullptr) value = "";
+
+        const unsigned char *cursor =
+            reinterpret_cast<const unsigned char *>(value);
+        while (*cursor != '\0' && error == ESP_OK)
+        {
+            char escaped[7];
+            size_t escapedLength = 1;
+            switch (*cursor)
+            {
+            case '"': escaped[0] = '\\'; escaped[1] = '"'; escapedLength = 2; break;
+            case '\\': escaped[0] = '\\'; escaped[1] = '\\'; escapedLength = 2; break;
+            case '\b': escaped[0] = '\\'; escaped[1] = 'b'; escapedLength = 2; break;
+            case '\f': escaped[0] = '\\'; escaped[1] = 'f'; escapedLength = 2; break;
+            case '\n': escaped[0] = '\\'; escaped[1] = 'n'; escapedLength = 2; break;
+            case '\r': escaped[0] = '\\'; escaped[1] = 'r'; escapedLength = 2; break;
+            case '\t': escaped[0] = '\\'; escaped[1] = 't'; escapedLength = 2; break;
+            default:
+                if (*cursor < 0x20)
+                {
+                    const int length = snprintf(escaped, sizeof(escaped), "\\u%04x", *cursor);
+                    if (length != 6) { error = ESP_FAIL; return; }
+                    escapedLength = 6;
+                }
+                else if (*cursor < 0x80)
+                {
+                    escaped[0] = static_cast<char>(*cursor);
+                }
+                else
+                {
+                    // Preserve valid UTF-8; replace malformed bytes so the JSON remains parseable.
+                    const unsigned char b1 = cursor[1];
+                    const unsigned char b2 = (b1 != 0) ? cursor[2] : 0;
+                    const unsigned char b3 = (b2 != 0) ? cursor[3] : 0;
+                    size_t n = 0;
+                    if (*cursor >= 0xC2 && *cursor <= 0xDF && b1 >= 0x80 && b1 <= 0xBF) n = 2;
+                    else if (*cursor == 0xE0 && b1 >= 0xA0 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF) n = 3;
+                    else if (((*cursor >= 0xE1 && *cursor <= 0xEC) || (*cursor >= 0xEE && *cursor <= 0xEF)) && b1 >= 0x80 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF) n = 3;
+                    else if (*cursor == 0xED && b1 >= 0x80 && b1 <= 0x9F && b2 >= 0x80 && b2 <= 0xBF) n = 3;
+                    else if (*cursor == 0xF0 && b1 >= 0x90 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF) n = 4;
+                    else if (*cursor >= 0xF1 && *cursor <= 0xF3 && b1 >= 0x80 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF) n = 4;
+                    else if (*cursor == 0xF4 && b1 >= 0x80 && b1 <= 0x8F && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF) n = 4;
+                    if (n != 0)
+                    {
+                        appendBytes(reinterpret_cast<const char *>(cursor), n);
+                        cursor += n;
+                        continue;
+                    }
+                    appendLiteral("\\ufffd");
+                    ++cursor;
+                    continue;
+                }
+                break;
+            }
+            appendBytes(escaped, escapedLength);
+            ++cursor;
+        }
+    }
+
+    void appendFieldPrefix(const char *key, bool &firstField)
+    {
+        if (error != ESP_OK)
+        {
+            return;
+        }
+
+        if (!firstField)
+        {
+            appendLiteral(",");
+        }
+        firstField = false;
+
+        appendLiteral("\"");
+        appendEscapedString(key);
+        appendLiteral("\":");
+    }
+};
+
+
+
 /* An HTTP GET handler */
 esp_err_t info_get_handler(httpd_req_t *req)
 {
+    HttpHandlerTiming timing(req->uri);
+
 #ifdef DEBUG_DETAIL_ON      
     LogFile.WriteHeapInfo("info_get_handler - Start");    
 #endif
@@ -327,85 +564,150 @@ esp_err_t img_tmp_handler(httpd_req_t *req)
 }
 
 
+static esp_err_t raw_jpg_capture_worker(httpd_req_t *req)
+{
+    bool previewCapture = false;
+    char query[64] = "";
+    char preview[8] = "";
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "preview", preview, sizeof(preview)) == ESP_OK)
+    {
+        previewCapture = (strcmp(preview, "1") == 0);
+    }
+    return GetRawJPG(req, previewCapture);
+}
+
 esp_err_t img_tmp_virtual_handler(httpd_req_t *req)
 {
-    #ifdef DEBUG_DETAIL_ON      
-        LogFile.WriteHeapInfo("img_tmp_virtual_handler - Start");  
-    #endif
+#ifdef DEBUG_DETAIL_ON
+    LogFile.WriteHeapInfo("img_tmp_virtual_handler - Start");
+#endif
 
     char filepath[50];
-
     ESP_LOGD(TAG, "uri: %s", req->uri);
 
     char *base_path = (char*) req->user_ctx;
-    std::string filetosend(base_path);
-
     const char *filename = get_path_from_uri(filepath, base_path,
-                                             req->uri  + sizeof("/img_tmp/") - 1, sizeof(filepath));    
-    ESP_LOGD(TAG, "1 uri: %s, filename: %s, filepath: %s", req->uri, filename, filepath);
-
-    filetosend = std::string(filename);
-    ESP_LOGD(TAG, "File to upload: %s", filetosend.c_str());
-
-    // Only the test_take URL opts into temporary preview settings.
-    if (filetosend == "raw.jpg")
+                                             req->uri + sizeof("/img_tmp/") - 1, sizeof(filepath));
+    if (filename == NULL)
     {
-        bool previewCapture = false;
-        char query[64] = "";
-        char preview[8] = "";
-        if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-            httpd_query_key_value(query, "preview", preview, sizeof(preview)) == ESP_OK)
-        {
-            previewCapture = (strcmp(preview, "1") == 0);
-        }
-        return GetRawJPG(req, previewCapture);
-    } 
+        httpd_resp_send_err(req, HTTPD_414_URI_TOO_LONG, "Filename too long");
+        return ESP_FAIL;
+    }
 
-    // Serve alg.jpg, alg_roi.jpg or digit and analog ROIs
-    if (ESP_OK == GetJPG(filetosend, req))
+    const std::string fileName(filename);
+    ESP_LOGD(TAG, "File to upload: %s", fileName.c_str());
+
+    // A raw camera capture can take several seconds. Keep it off the single
+    // HTTP server task so status, log and static-file requests remain responsive.
+    if (fileName == "raw.jpg")
+    {
+        return dispatch_camera_http_request_async(req, raw_jpg_capture_worker, "raw capture");
+    }
+
+    // Serve alg.jpg, alg_roi.jpg or digit and analog ROIs.
+    if (ESP_OK == GetJPG(fileName, req))
         return ESP_OK;
 
-    #ifdef DEBUG_DETAIL_ON      
-        LogFile.WriteHeapInfo("img_tmp_virtual_handler - Done");   
-    #endif
+#ifdef DEBUG_DETAIL_ON
+    LogFile.WriteHeapInfo("img_tmp_virtual_handler - Done");
+#endif
 
-    // File was not served already --> serve with img_tmp_handler
+    // File was not served already --> serve img_tmp file.
     return img_tmp_handler(req);
 }
 
-
 esp_err_t sysinfo_handler(httpd_req_t *req)
 {
-    std::string zw;
-    std::string cputemp = std::to_string((int)temperatureRead());
-    std::string gitversion = libfive_git_version();
-    std::string buildtime = build_time();
-    std::string gitbranch = libfive_git_branch();
-    std::string gittag = libfive_git_version();
-    std::string gitrevision = libfive_git_revision();
-    std::string htmlversion = getHTMLversion();
-    char freeheapmem[11];
-    sprintf(freeheapmem, "%lu", (long) getESPHeapSize());
-    
-    zw = string("[{") + 
-        "\"firmware\": \"" + gitversion + "\"," +
-        "\"buildtime\": \"" + buildtime + "\"," +
-        "\"gitbranch\": \"" + gitbranch + "\"," +
-        "\"gittag\": \"" + gittag + "\"," +
-        "\"gitrevision\": \"" + gitrevision + "\"," +
-        "\"html\": \"" + htmlversion + "\"," +
-        "\"cputemp\": \"" + cputemp + "\"," +
-        "\"hostname\": \"" + *getHostname() + "\"," +
-        "\"IPv4\": \"" + *getIPAddress() + "\"," +
-        "\"freeHeapMem\": \"" + freeheapmem + "\"" +
-        "}]";
+    // Take one snapshot of resource and card information for this response.
+    const ESPHeapStats heap = getESPHeapStats();
+    const SDCardDetails sdCard = getSDCardDetails();
 
+    esp_chip_info_t chipInfo = {};
+    esp_chip_info(&chipInfo);
+
+    const std::string *hostnameValue = getHostname();
+    const std::string *ipAddressValue = getIPAddress();
+    const std::string *ssidValue = getSSID();
+
+    const std::string hostname = hostnameValue ? *hostnameValue : std::string();
+    const std::string ipAddress = ipAddressValue ? *ipAddressValue : std::string();
+    const std::string ssid = ssidValue ? *ssidValue : std::string();
+    const std::string uptime = getFormatedUptime(false);
+
+    char cpuTemperature[16];
+    snprintf(cpuTemperature, sizeof(cpuTemperature), "%d", (int)temperatureRead());
+
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_send(req, zw.c_str(), zw.length());
 
-    return ESP_OK;
+    JsonChunkWriter json(req);
+    json.appendLiteral("[{");
+    bool firstField = true;
+
+    // Keep the original /sysinfo fields and their string types for existing clients.
+    json.appendStringField("firmware", libfive_git_version(), firstField);
+    json.appendStringField("firmwareVersion", getFwVersion().c_str(), firstField);
+    json.appendStringField("htmlVersion", getHTMLversion().c_str(), firstField);
+    json.appendStringField("buildtime", build_time(), firstField);
+    json.appendStringField("gitbranch", libfive_git_branch(), firstField);
+    json.appendStringField("gittag", libfive_git_version(), firstField);
+    json.appendStringField("gitrevision", libfive_git_revision(), firstField);
+    json.appendStringField("html", getHTMLversion().c_str(), firstField);
+    json.appendStringField("cputemp", cpuTemperature, firstField);
+    json.appendStringField("hostname", hostname.c_str(), firstField);
+    json.appendStringField("IPv4", ipAddress.c_str(), firstField);
+    json.appendUnsignedStringField("freeHeapMem", heap.totalFree, firstField);
+
+    // Additional fields consumed by info.html.
+    json.appendStringField("starttime", starttime.c_str(), firstField);
+    json.appendStringField("uptime", uptime.c_str(), firstField);
+    json.appendStringField("SSID", ssid.c_str(), firstField);
+
+    json.appendNumberField("chipCores", chipInfo.cores, firstField);
+    json.appendNumberField("chipRevision", chipInfo.revision, firstField);
+    json.appendNumberField("chipFeatures", chipInfo.features, firstField);
+
+    if (sdCard.cardAvailable)
+    {
+        json.appendStringField("sdCardManufacturer", sdCard.manufacturer.c_str(), firstField);
+        json.appendStringField("sdCardName", sdCard.name.c_str(), firstField);
+        json.appendStringField("sdCardCapacity", sdCard.capacityMB.c_str(), firstField);
+        json.appendStringField("sdCardSectorSize", sdCard.sectorSizeBytes.c_str(), firstField);
+    }
+    else
+    {
+        json.appendNullField("sdCardManufacturer", firstField);
+        json.appendNullField("sdCardName", firstField);
+        json.appendNullField("sdCardCapacity", firstField);
+        json.appendNullField("sdCardSectorSize", firstField);
+    }
+
+    if (sdCard.partitionAvailable)
+    {
+        json.appendStringField("sdCardPartitionSize", sdCard.partitionSizeMB.c_str(), firstField);
+        json.appendStringField("sdCardFreePartitionSpace", sdCard.partitionFreeMB.c_str(), firstField);
+        json.appendStringField("sdCardPartitionAllocationSize",
+                               sdCard.partitionAllocationSizeBytes.c_str(), firstField);
+    }
+    else
+    {
+        json.appendNullField("sdCardPartitionSize", firstField);
+        json.appendNullField("sdCardFreePartitionSpace", firstField);
+        json.appendNullField("sdCardPartitionAllocationSize", firstField);
+    }
+
+    json.appendNumberField("RAMTotalFree", heap.totalFree, firstField);
+    json.appendNumberField("ExtRAMFree", heap.externalFree, firstField);
+    json.appendNumberField("ExtRAMLargestFree", heap.externalLargestFreeBlock, firstField);
+    json.appendNumberField("ExtRAMMinFree", heap.externalMinFree, firstField);
+    json.appendNumberField("IntRAMFree", heap.internalFree, firstField);
+    json.appendNumberField("IntRAMLargestFree", heap.internalLargestFreeBlock, firstField);
+    json.appendNumberField("IntRAMMinFree", heap.internalMinFree, firstField);
+
+    json.appendLiteral("}]");
+    return json.finish();
 }
-
 
 void register_server_main_uri(httpd_handle_t server, const char *base_path)
 {
@@ -457,13 +759,13 @@ httpd_handle_t start_webserver(void)
     httpd_handle_t server = NULL;
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
 
-    config.task_priority = tskIDLE_PRIORITY+5; // Tested: higher server priority improves Web-UI responsiveness under load
+    config.task_priority = tskIDLE_PRIORITY + 5; // Tested: higher server priority improves Web-UI responsiveness under load
     config.stack_size = 8 * 2048; // 16 KB; tested with image and OTA requests
     config.core_id = 1; // previously -> 2023-01-02: 0, 2022-12-11: tskNO_AFFINITY;
     config.server_port = 80;
     config.ctrl_port = 32768;
     config.max_open_sockets = 5; // Conservative HTTP client limit; lwIP socket pool configured separately
-    config.max_uri_handlers = 43; // Make sure this fits all URI handlers. Memory usage in bytes: 6*max_uri_handlers
+    config.max_uri_handlers = 37; // Make sure this fits all URI handlers. Memory usage in bytes: 6*max_uri_handlers
     config.max_resp_headers = 8;                        
     config.backlog_conn = 5;                        
     config.lru_purge_enable = true; // this cuts old connections if new ones are needed.               

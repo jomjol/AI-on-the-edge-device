@@ -12,7 +12,6 @@
 #include "psram.h"
 
 #include "server_ota.h"
-#include "server_GPIO.h"
 
 #include "../../include/defines.h"
 
@@ -1221,48 +1220,28 @@ void CCamera::LightOnOff(bool status)
         return;
     }
 
-    GpioHandler *gpioHandler = gpio_handler_get();
-
-    if ((gpioHandler != NULL) && (gpioHandler->isEnabled()))
+#ifdef USE_PWM_LEDFLASH
+    if (status)
     {
-        ESP_LOGD(TAG, "Use gpioHandler to trigger flashlight");
-        gpioHandler->flashLightEnable(status);
+        ESP_LOGD(TAG, "Internal Flash-LED turn on with PWM %d", Camera.LedIntensity);
+        ESP_ERROR_CHECK(ledc_set_duty(LEDC_MODE, LEDC_CHANNEL, Camera.LedIntensity));
+        // Update duty to apply the new value
+        ESP_ERROR_CHECK(ledc_update_duty(LEDC_MODE, LEDC_CHANNEL));
     }
     else
     {
-#ifdef USE_PWM_LEDFLASH
-        if (status)
-        {
-            ESP_LOGD(TAG, "Internal Flash-LED turn on with PWM %d", Camera.LedIntensity);
-            ESP_ERROR_CHECK(ledc_set_duty(LEDC_MODE, LEDC_CHANNEL, Camera.LedIntensity));
-            // Update duty to apply the new value
-            ESP_ERROR_CHECK(ledc_update_duty(LEDC_MODE, LEDC_CHANNEL));
-        }
-        else
-        {
-            ESP_LOGD(TAG, "Internal Flash-LED turn off PWM");
-            ESP_ERROR_CHECK(ledc_set_duty(LEDC_MODE, LEDC_CHANNEL, 0));
-            ESP_ERROR_CHECK(ledc_update_duty(LEDC_MODE, LEDC_CHANNEL));
-        }
-#else
-        // Init the GPIO
-        gpio_pad_select_gpio(FLASH_GPIO);
-
-        // Set the GPIO as a push/pull output
-        gpio_set_direction(FLASH_GPIO, GPIO_MODE_OUTPUT);
-
-        if (status)
-        {
-            gpio_set_level(FLASH_GPIO, 1);
-        }
-        else
-        {
-            gpio_set_level(FLASH_GPIO, 0);
-        }
-#endif
+        ESP_LOGD(TAG, "Internal Flash-LED turn off PWM");
+        ESP_ERROR_CHECK(ledc_set_duty(LEDC_MODE, LEDC_CHANNEL, 0));
+        ESP_ERROR_CHECK(ledc_update_duty(LEDC_MODE, LEDC_CHANNEL));
     }
+#else
+    // The camera owns the board flash LED. Keep it independent of the user
+    // GPIO handler so an enabled user GPIO profile cannot disable camera light.
+    gpio_pad_select_gpio(FLASH_GPIO);
+    gpio_set_direction(FLASH_GPIO, GPIO_MODE_OUTPUT);
+    gpio_set_level(FLASH_GPIO, status ? 1 : 0);
+#endif
 }
-
 void CCamera::LEDOnOff(bool status)
 {
     if (xHandle_task_StatusLED == NULL)

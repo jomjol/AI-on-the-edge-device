@@ -17,6 +17,7 @@
 
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include <iostream>
 #include <sys/types.h>
@@ -42,6 +43,33 @@
 #include "basic_auth.h"
 
 static const char *TAG = "OTA FILE";
+
+// Measure file/log HTTP handlers that share the single esp_http_server task.
+// Log only slow handlers to keep the instrumentation lightweight.
+class FileHandlerTiming
+{
+public:
+    FileHandlerTiming(const char *handlerName, httpd_req_t *request)
+        : name(handlerName), uri(request->uri), startUs(esp_timer_get_time())
+    {
+    }
+
+    ~FileHandlerTiming()
+    {
+        const int64_t elapsedUs = esp_timer_get_time() - startUs;
+        if (elapsedUs >= 250000)
+        {
+            LogFile.WriteToFile(ESP_LOG_WARN, TAG,
+                                std::string("Slow HTTP file handler: ") + name + " " + uri +
+                                " took " + std::to_string((long long)(elapsedUs / 1000)) + " ms");
+        }
+    }
+
+private:
+    const char *name;
+    const char *uri;
+    int64_t startUs;
+};
 
 struct file_server_data
 {
@@ -112,6 +140,96 @@ esp_err_t get_data_file_handler(httpd_req_t *req)
 
     httpd_resp_sendstr_chunk(req, NULL);
     return ESP_OK;
+}
+
+
+static void append_json_string(std::string &json, const std::string &value)
+{
+    static const char hex[] = "0123456789abcdef";
+    json += '"';
+    for (unsigned char c : value)
+    {
+        switch (c)
+        {
+        case '"': json += "\\\""; break;
+        case '\\': json += "\\\\"; break;
+        case '\b': json += "\\b"; break;
+        case '\f': json += "\\f"; break;
+        case '\n': json += "\\n"; break;
+        case '\r': json += "\\r"; break;
+        case '\t': json += "\\t"; break;
+        default:
+            if (c < 0x20)
+            {
+                json += "\\u00";
+                json += hex[(c >> 4) & 0x0f];
+                json += hex[c & 0x0f];
+            }
+            else
+            {
+                json += static_cast<char>(c);
+            }
+            break;
+        }
+    }
+    json += '"';
+}
+
+static std::string collect_file_list(const char *directory, bool model_files)
+{
+    std::string result;
+    DIR *dir = opendir(directory);
+    if (!dir)
+    {
+        ESP_LOGW(TAG, "Cannot open list directory: %s", directory);
+        return result;
+    }
+
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL)
+    {
+        const std::string filename(entry->d_name);
+        if (filename.empty() || filename[0] == '.')
+            continue;
+
+        const size_t dot = filename.find_last_of('.');
+        const std::string extension = dot == std::string::npos ? "" : filename.substr(dot + 1);
+        const bool accepted = model_files
+            ? (extension == "tfl" || extension == "tflite")
+            : (extension == "csv");
+
+        if (accepted)
+        {
+            if (model_files)
+                result += "/config/";
+            result += filename;
+            result += '\t';
+        }
+    }
+
+    closedir(dir);
+    return result;
+}
+
+esp_err_t get_editflow_lists_file_handler(httpd_req_t *req)
+{
+    const std::string numbers = flowctrl.getNumbersName();
+    const std::string data = collect_file_list("/sdcard/log/data", false);
+    const std::string tflite = collect_file_list("/sdcard/config", true);
+
+    std::string response;
+    response.reserve(numbers.size() + data.size() + tflite.size() + 64);
+    response += "{\"numbers\":";
+    append_json_string(response, numbers);
+    response += ",\"data\":";
+    append_json_string(response, data);
+    response += ",\"tflite\":";
+    append_json_string(response, tflite);
+    response += "}";
+
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, response.c_str(), response.length());
 }
 
 esp_err_t get_tflite_file_handler(httpd_req_t *req)
@@ -200,9 +318,10 @@ static esp_err_t http_resp_dir_html(httpd_req_t *req, const char *dirpath, const
     }
 
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
 
     // Send HTML file header
-    httpd_resp_sendstr_chunk(req, "<!DOCTYPE html><html lang=\"en\" xml:lang=\"en\"><head>");
+    httpd_resp_sendstr_chunk(req, "<!DOCTYPE html><html lang=\"en\" xml:lang=\"en\"><head><meta charset=\"UTF-8\">");
     httpd_resp_sendstr_chunk(req, "<link href=\"/file_server.css\" rel=\"stylesheet\">");
     httpd_resp_sendstr_chunk(req, "<link href=\"/firework.css\" rel=\"stylesheet\">");
     httpd_resp_sendstr_chunk(req, "<script type=\"text/javascript\" src=\"/jquery-3.6.0.min.js\"></script>");
@@ -346,6 +465,7 @@ static esp_err_t datafileact_get_last_part_handler(httpd_req_t *req)
 
 static esp_err_t send_datafile(httpd_req_t *req, bool send_full_file)
 {
+    FileHandlerTiming timing("send_datafile", req);
     LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "data_get_last_part_handler");
     FILE *fd = NULL;
     // struct stat file_stat;
@@ -432,6 +552,7 @@ static esp_err_t send_datafile(httpd_req_t *req, bool send_full_file)
 
 static esp_err_t send_logfile(httpd_req_t *req, bool send_full_file)
 {
+    FileHandlerTiming timing("send_logfile", req);
     LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "log_get_last_part_handler");
     FILE *fd = NULL;
     // struct stat file_stat;
@@ -524,6 +645,7 @@ static esp_err_t send_logfile(httpd_req_t *req, bool send_full_file)
 /* Handler to download a file kept on the server */
 static esp_err_t download_get_handler(httpd_req_t *req)
 {
+    FileHandlerTiming timing("download_get_handler", req);
     LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "download_get_handler");
     char filepath[FILE_PATH_MAX];
     FILE *fd = NULL;

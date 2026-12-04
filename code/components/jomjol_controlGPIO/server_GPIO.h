@@ -8,7 +8,11 @@
 #include <esp_http_server.h>
 #include <map>
 #include <string>
+#include <mutex>
+#include <atomic>
 #include "driver/gpio.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
 
 #include "SmartLeds.h"
 
@@ -27,6 +31,12 @@ typedef enum {
 struct GpioResult {
     gpio_num_t gpio;
     int value;
+    bool stopEvent;
+};
+
+struct GpioIsrContext {
+    QueueHandle_t eventQueue;
+    gpio_num_t gpio;
 };
 
 typedef enum {
@@ -40,9 +50,9 @@ public:
     GpioPin(gpio_num_t gpio, const char* name, gpio_pin_mode_t mode, gpio_int_type_t interruptType, uint8_t dutyResolution, std::string mqttTopic, bool httpEnable);
     ~GpioPin();
 
-    void init();
+    bool init(QueueHandle_t eventQueue);
     bool getValue(std::string* errorText);
-    void setValue(bool value, gpio_set_source setSource, std::string* errorText);
+    void setValue(bool value, gpio_set_source setSource, std::string* errorText, bool publishMqtt = true);
 #ifdef ENABLE_MQTT
     bool handleMQTT(std::string, char* data, int data_len);
 #endif //ENABLE_MQTT
@@ -51,6 +61,8 @@ public:
     gpio_int_type_t getInterruptType() { return _interruptType; }
     gpio_pin_mode_t getMode() { return _mode; }
     gpio_num_t getGPIO(){return _gpio;};
+    bool isHttpEnabled() const { return _httpEnable; }
+    const std::string &getMqttTopic() const { return _mqttTopic; }
 
 private:
     gpio_num_t _gpio;
@@ -58,11 +70,13 @@ private:
     gpio_pin_mode_t _mode;
     gpio_int_type_t _interruptType;
     std::string _mqttTopic;
-    int currentState = -1;
+    bool _httpEnable = false;
+    bool _isrRegistered = false;
+    GpioIsrContext _isrContext = {};
+    std::atomic<int> currentState{-1};
 };
 
 esp_err_t callHandleHttpRequest(httpd_req_t *req);
-void taskGpioHandler(void *pvParameter);
 
 class GpioHandler {
 public:
@@ -76,7 +90,7 @@ public:
     void taskHandler();
     void gpioInterrupt(GpioResult* gpioResult);  
     void flashLightEnable(bool value);
-    bool isEnabled() { return _isEnabled; }
+    bool isEnabled() const { return _isEnabled.load(); }
 #ifdef ENABLE_MQTT
     void handleMQTTconnect();
 #endif //ENABLE_MQTT
@@ -85,8 +99,11 @@ private:
     std::string _configFile;
     httpd_handle_t _httpServer;
     std::map<gpio_num_t, GpioPin*> *gpioMap = NULL;
-    TaskHandle_t xHandleTaskGpio = NULL;
-    bool _isEnabled = false;
+    std::recursive_mutex _mapMutex;
+    QueueHandle_t _eventQueue = NULL;
+    TaskHandle_t _workerTask = NULL;
+    SemaphoreHandle_t _workerStopped = NULL;
+    std::atomic<bool> _isEnabled{false};
 
     int LEDNumbers = 2;
     Rgb LEDColor = Rgb{ 255, 255, 255 };
@@ -97,8 +114,9 @@ private:
 
     bool readConfig();
     void clear();
+    static void taskEntry(void *arg);
+    void workerLoop();
     
-    gpio_num_t resolvePinNr(uint8_t pinNr);
     gpio_pin_mode_t resolvePinMode(std::string input);
     gpio_int_type_t resolveIntType(std::string input);
 };

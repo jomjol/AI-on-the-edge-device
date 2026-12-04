@@ -1457,6 +1457,15 @@
         </tr>
 
         <!------------- GPIO ------------------>
+        <tr id="GPIO_profile_notice">
+            <td colspan="3" style="padding:10px; background:#fff3cd; border:1px solid #e0c36a;">
+                <b>GPIO configuration currently unavailable for this board.</b><br>
+                The active firmware board profile does not expose any user GPIO pins yet.
+                Board-owned pins (camera, SD card, flash LED, boot straps and serial interface)
+                are intentionally excluded. The GPIO section is locked until a board profile
+                explicitly whitelists safe pins.
+            </td>
+        </tr>
         <tr style="border-bottom: 2px solid lightgray;">
             <td colspan="3" style="padding-left: 0px; padding-bottom: 3px;">
                 <h4><input type="checkbox" id="Category_GPIO_enabled" value="1"  onclick='UpdateAfterCategoryCheck()' unchecked > 
@@ -1464,371 +1473,10 @@
             </td>
         </tr>
 
-        <!------------- GPIO0 begin ------------------>
-        <tr class="GPIO_IO0 GPIO_item expert">
-            <td class="indent1">
-                <input type="checkbox" id="GPIO_IO0_enabled" value="1"  onclick = 'InvertEnableItem("GPIO", "IO0")' unchecked>
-                <label for=GPIO_IO0_enabled><span id="GPIO_IO0_text">GPIO0 Configuration</span></label>
+        <tr id="GPIO_dynamic_container" class="GPIO_item">
+            <td colspan="3" style="padding:0;">
+                <table id="GPIO_dynamic_channels" class="table"></table>
             </td>
-            <td>
-                <select id="GPIO_IO0_value1">
-                    <option value="input">input</option>
-                    <option value="input-pullup">input pullup</option>
-                    <option value="input-pulldown">input pulldown</option>
-                    <option value="output">output</option>
-                </select>
-            </td>
-            <td>$TOOLTIP_GPIO_IO0</td>
-        </tr>
-
-        <tr class="GPIO_IO0 GPIO_item expert">
-            <td class="indent2">
-                <span id="GPIO_IO0_text" class="GPIO_IO0 GPIO_item">GPIO0 Use Interrupt</span>
-            </td>
-            <td>
-                <select id="GPIO_IO0_value2">
-                    <option value="disabled">disabled</option>
-                    <option value="rising-edge">rising edge</option>
-                    <option value="falling-edge">falling edge</option>
-                    <option value="rising-and-falling">rising and falling</option>
-                    <option value="low-level-trigger">low level trigger</option>
-                    <option value="high-level-trigger">high level trigger</option>
-                </select>	
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO0 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO0 GPIO_item">GPIO0 PWM Duty Cycle Resolution</span>
-            </td>
-            <td>
-                <input required type="number" id="GPIO_IO0_value3" min="1" max="20"
-                    oninput="(!validity.rangeUnderflow||(value=1)) && (!validity.rangeOverflow||(value=20)) && 
-                        (!validity.stepMismatch||(value=parseInt(this.value)));"><span class="GPIO_IO0 GPIO_item">Bits</span>
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO0 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO0 GPIO_item">GPIO0 Enable MQTT</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO0_value4"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO0 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO0 GPIO_item">GPIO0 Enable REST API</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO0_value5"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO0 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO0 GPIO_item">GPIO0 Name</span>
-            </td>
-            <td><input type="text" id="GPIO_IO0_value6"></td>
-            <td></td>
-        </tr>
-        <!------------- GPIO0 end ------------------>
-
-        <!------------- GPIO1 begin ------------------>
-        <tr class="GPIO_IO1 GPIO_item expert">
-            <td class="indent1">
-                <input type="checkbox" id="GPIO_IO1_enabled" value="1"  onclick = 'InvertEnableItem("GPIO", "IO1")' unchecked>
-                <label for=GPIO_IO1_enabled><span id="GPIO_IO1_text">GPIO1 Configuration</span></label>
-            </td>
-            <td>
-                <select id="GPIO_IO1_value1">
-                    <option value="input">input</option>
-                    <option value="input-pullup">input pullup</option>
-                    <option value="input-pulldown">input pulldown</option>
-                    <option value="output">output</option>
-                </select>
-            </td>
-            <td>$TOOLTIP_GPIO_IO1</td>
-        </tr>
-
-        <tr class="GPIO_IO1 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO1 GPIO_item" class="expert">GPIO1 Use Interrupt</span>
-            </td>
-            <td>
-                <select id="GPIO_IO1_value2">
-                    <option value="disabled">disabled</option>
-                    <option value="rising-edge" disabled>rising edge</option>
-                    <option value="falling-edge" disabled>falling edge</option>
-                    <option value="rising-and-falling">rising and falling</option>
-                    <option value="low-level-trigger">low level trigger</option>
-                    <option value="high-level-trigger">high level trigger</option>
-                </select>
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO1 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO1 GPIO_item">GPIO1 PWM Duty Cycle Resolution</span>
-            </td>
-            <td>
-                <input required type="number" id="GPIO_IO1_value3" min="1" max="20"
-                    oninput="(!validity.rangeUnderflow||(value=1)) && (!validity.rangeOverflow||(value=20)) && 
-                        (!validity.stepMismatch||(value=parseInt(this.value)));"><span class="GPIO_IO1 GPIO_item">Bits</span>
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO1 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO1 GPIO_item">GPIO1 Enable MQTT</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO1_value4"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO1 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO1 GPIO_item">GPIO1 Enable REST API</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO1_value5"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO1 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO1 GPIO_item" class="expert">GPIO1 Name</span>
-            </td>
-            <td><input type="text" id="GPIO_IO1_value6"></td>
-            <td></td>
-        </tr>
-        <!------------- GPIO1 end ------------------>
-
-        <!------------- GPIO3 begin ------------------>
-        <tr class="GPIO_IO3 GPIO_item expert">
-            <td class="indent1">
-                <input type="checkbox" id="GPIO_IO3_enabled" value="1"  onclick = 'InvertEnableItem("GPIO", "IO3")' unchecked>
-                <label for=GPIO_IO3_enabled><span id="GPIO_IO3_text">GPIO3 Configuration</span></label>
-            </td>
-            <td>
-                <select id="GPIO_IO3_value1">
-                    <option value="input">input</option>
-                    <option value="input-pullup">input pullup</option>
-                    <option value="input-pulldown">input pulldown</option>
-                    <option value="output">output</option>
-                </select>
-            </td>
-            <td>$TOOLTIP_GPIO_IO3</td>
-        </tr>
-
-        <tr class="GPIO_IO3 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO3 GPIO_item">GPIO3 Use Interrupt</span>
-            </td>
-            <td>
-                <select id="GPIO_IO3_value2">
-                    <option value="disabled">disabled</option>
-                    <option value="rising-edge" disabled>rising edge</option>
-                    <option value="falling-edge" disabled>falling edge</option>
-                    <option value="rising-and-falling">rising and falling</option>
-                    <option value="low-level-trigger">low level trigger</option>
-                    <option value="high-level-trigger">high level trigger</option>
-                </select>
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO3 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO3 GPIO_item">GPIO3 PWM Duty Cycle Resolution</span>
-            </td>
-            <td>
-                <input required type="number" id="GPIO_IO3_value3" min="1" max="20"
-                    oninput="(!validity.rangeUnderflow||(value=1)) && (!validity.rangeOverflow||(value=20)) && 
-                        (!validity.stepMismatch||(value=parseInt(this.value)));"><span class="GPIO_IO3 GPIO_item">Bits</span>
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO3 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO3 GPIO_item">GPIO3 Enable MQTT</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO3_value4"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO3 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO3 GPIO_item">GPIO3 Enable REST API</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO3_value5"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO3 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO3 GPIO_item">GPIO3 Name</span>
-            </td>
-            <td><input type="text" id="GPIO_IO3_value6"></td>
-            <td></td>
-        </tr>
-        <!------------- GPIO3 end ------------------>
-
-        <!------------- GPIO4 begin ------------------>
-        <tr class="GPIO_item" style="border-bottom: 0px;">
-            <td class="indent1">
-                <input type="checkbox" id="GPIO_IO4_enabled" value="1"  onclick = 'InvertEnableItem("GPIO", "IO4")' checked>
-                <label for=GPIO_IO4_enabled><span id="GPIO_IO4_text">GPIO4 Configuration</span></label>
-            </td>
-            <td>
-                <select id="GPIO_IO4_value1">
-                    <option value="input">input</option>
-                    <option value="input-pullup">input pullup</option>
-                    <option value="input-pulldown">input pulldown</option>
-                    <option value="output">output</option>
-                    <option value="built-in-led" select>built-in led flash light</option>
-                </select>
-            </td>
-            <td>$TOOLTIP_GPIO_IO4</td>
-        </tr>
-
-        <tr class="GPIO_item" style="border-top: 0px;">
-            <td colspan="2" style="padding-left:28px">
-                <b>IMPORTANT NOTE:</b><br>
-                If you'd like to use the built-in flash LED in parallel with other GPIO functionality,
-                you have to explicitely activate the "built-in LED flash light" option on GPIO4. The light 
-                intensity control (PWM) of the LED flash light is not functional anymore (only 100%).
-            </td>
-        </tr>
-
-        <tr class="GPIO_IO4 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO4 GPIO_item">GPIO4 Use Interrupt</span>
-            </td>
-            <td>
-                <select id="GPIO_IO4_value2">
-                    <option value="disabled">disabled</option>
-                    <option value="rising-edge">rising edge</option>
-                    <option value="falling-edge">falling edge</option>
-                    <option value="rising-and-falling">rising and falling</option>
-                    <option value="low-level-trigger">low level trigger</option>
-                    <option value="high-level-trigger">high level trigger</option>
-                </select>	
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO4 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO4 GPIO_item">GPIO4 PWM Duty Cycle Resolution</span>
-            </td>
-            <td>
-                <input required type="number" id="GPIO_IO4_value3" min="1" max="20"
-                    oninput="(!validity.rangeUnderflow||(value=1)) && (!validity.rangeOverflow||(value=20)) && 
-                        (!validity.stepMismatch||(value=parseInt(this.value)));"><span class="GPIO_IO4 GPIO_item">Bits</span>
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO4 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO4 GPIO_item">GPIO4 Enable MQTT</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO4_value4"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO4 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO4 GPIO_item">GPIO4 Enable REST API</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO4_value5"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO4 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO4 GPIO_item">GPIO4 Name</span>
-            </td>
-            <td><input type="text" id="GPIO_IO4_value6"></td>
-            <td></td>
-        </tr>
-        <!------------- GPIO4 end ------------------>
-
-        <!------------- GPIO12 begin ------------------>
-        <tr class="GPIO_item">
-            <td class="indent1">
-                <input type="checkbox" id="GPIO_IO12_enabled" value="1"  onclick = 'InvertEnableItem("GPIO", "IO12")' unchecked>
-                <label for=GPIO_IO12_enabled><span id="GPIO_IO12_text">GPIO12 Configuration</span></label>
-            </td>
-            <td>
-                <select id="GPIO_IO12_value1">
-                    <option value="input">input</option>
-                    <option value="input-pullup">input pullup</option>
-                    <option value="input-pulldown">input pulldown</option>
-                    <option value="output">output</option>
-                    <!-- <option value="output-pwm">output-pwm</option> -->
-                    <!-- <option value="external-flash-pwm">external-flash-pwm</option> -->				
-                    <option value="external-flash-ws281x">external flash light ws281x controlled</option>
-                </select>
-            </td>
-            <td>$TOOLTIP_GPIO_IO12</td>
-        </tr>
-
-        <tr class="GPIO_IO12 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO12 GPIO_item">GPIO12 Use Interrupt</span>
-            </td>
-            <td>
-                <select class="GPIO_IO12 GPIO_item" id="GPIO_IO12_value2">
-                    <option value="disabled">disabled</option>
-                    <option value="rising-edge">rising edge</option>
-                    <option value="falling-edge">falling edge</option>
-                    <option value="rising-and-falling">rising and falling</option>
-                    <option value="low-level-trigger">low level trigger</option>
-                    <option value="high-level-trigger">high level trigger</option>
-                </select>	
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO12 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO12 GPIO_item">GPIO12 PWM Duty Cycle Resolution</span>
-            </td>
-            <td>
-                <input required type="number" id="GPIO_IO12_value3" min="1" max="20"
-                    oninput="(!validity.rangeUnderflow||(value=1)) && (!validity.rangeOverflow||(value=20)) && 
-                        (!validity.stepMismatch||(value=parseInt(this.value)));"><span class="GPIO_IO12 GPIO_item">Bits</span>
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO12 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO12 GPIO_item">GPIO12 Enable MQTT</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO12_value4"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO12 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO12 GPIO_item">GPIO12 Enable REST API</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO12_value5"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO12 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO12 GPIO_item">GPIO12 Name</span>
-            </td>
-            <td><input type="text" id="GPIO_IO12_value6"></td>
-            <td></td>
         </tr>
 
         <tr class="GPIO_item" unused_id="wstypeex3">
@@ -1888,76 +1536,6 @@
         </tr>
         <!------------- GPIO12 end ------------------>
 
-        <!------------- GPIO13 begin ------------------>
-        <tr class="GPIO_IO13 GPIO_item expert">
-            <td class="indent1">
-                <input type="checkbox" id="GPIO_IO13_enabled" value="1"  onclick = 'InvertEnableItem("GPIO", "IO13")' unchecked>
-                <label for=GPIO_IO13_enabled><span id="GPIO_IO13_text">GPIO13 Configuration</span></label>
-            </td>
-            <td>
-                <select id="GPIO_IO13_value1">
-                    <option value="input">input</option>
-                    <option value="input-pullup">input pullup</option>
-                    <option value="input-pulldown">input pulldown</option>
-                    <option value="output">output</option>
-                </select>
-            </td>
-            <td>$TOOLTIP_GPIO_IO13</td>
-        </tr>
-
-        <tr class="GPIO_IO13 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO13 GPIO_item">GPIO13 Use Interrupt</span>
-            </td>
-            <td>
-                <select id="GPIO_IO13_value2">
-                    <option value="disabled">disabled</option>
-                    <option value="rising-edge" disabled>rising edge</option>
-                    <option value="falling-edge" disabled>falling edge</option>
-                    <option value="rising-and-falling">rising and falling</option>
-                    <option value="low-level-trigger">low level trigger</option>
-                    <option value="high-level-trigger">high level trigger</option>
-                </select>	
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO13 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO13 GPIO_item">GPIO13 PWM Duty Cycle Resolution</span>
-            </td>
-            <td>
-                <input required type="number" id="GPIO_IO13_value3" min="1" max="20"
-                    oninput="(!validity.rangeUnderflow||(value=1)) && (!validity.rangeOverflow||(value=20)) && 
-                        (!validity.stepMismatch||(value=parseInt(this.value)));"><span class="GPIO_IO13 GPIO_item">Bits</span>
-            </td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO13 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO13 GPIO_item">GPIO13 Enable MQTT</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO13_value4"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO13 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO13 GPIO_item">GPIO13 Enable REST API</span>
-            </td>
-            <td><input type="checkbox" id="GPIO_IO13_value5"></td>
-            <td></td>
-        </tr>
-
-        <tr class="GPIO_IO13 GPIO_item expert">
-            <td class="indent2">
-                <span class="GPIO_IO13 GPIO_item">GPIO13 Name</span>
-            </td>
-            <td><input type="text" id="GPIO_IO13_value6"></td>
-            <td></td>
-        </tr>
-        <!------------- GPIO13 end ------------------>
 
         <!------------- Autotimer ------------------>
         <tr style="border-bottom: 2px solid lightgray;">
@@ -2145,6 +1723,9 @@ var canvas = document.getElementById('canvas'),
     NUNBERSAkt = -1,
     NUMBERS;
 
+// Do not allow config writes until the firmware board GPIO profile was read.
+window.GPIO_PROFILE_LOADED = false;
+
 function cameraParameterChanged() {
     changeCamValue = 1;
 
@@ -2168,17 +1749,18 @@ function cameraParameterChanged() {
     }
 }
 
-function LoadConfigNeu() {
-    if (!loadConfig(domainname)) {
+async function LoadConfigNeu() {
+    if (!await loadConfig(domainname)) {
         firework.launch('Configuration could not be loaded! Please reload the page!', 'danger', 30000);
         return;
     }
 	
-    param = getCamConfig();
+    ParseConfig();
+    param = getConfigParameters();
     category = getConfigCategory();
     InitIndivParameter();
 
-    UpdateInput();
+    await UpdateInput();
     var sel = document.getElementById("Numbers_value1");
     UpdateInputIndividual(sel);
 	
@@ -2299,7 +1881,7 @@ function UpdateInputIndividual(sel) {
     WriteParameter(param, category, "MQTT", "DomoticzIDX", true, NUNBERSAkt);
 }
 
-function UpdateInput() {
+async function UpdateInput() {
     document.getElementById("Category_Digits_enabled").checked = category["Digits"]["enabled"];
     setVisible("DigitItem", category["Digits"]["enabled"]);
 
@@ -2406,12 +1988,9 @@ function UpdateInput() {
     WriteParameter(param, category, "Webhook", "ApiKey", true);
     WriteParameter(param, category, "Webhook", "UploadImg", false);
 
-    WriteParameter(param, category, "GPIO", "IO0", true);
-    WriteParameter(param, category, "GPIO", "IO1", true);
-    WriteParameter(param, category, "GPIO", "IO3", true);
-    WriteParameter(param, category, "GPIO", "IO4", true);
-    WriteParameter(param, category, "GPIO", "IO12", true);
-    WriteParameter(param, category, "GPIO", "IO13", true);
+    (window.GPIO_AVAILABLE_PINS || []).forEach(function (gpio) {
+        WriteParameter(param, category, "GPIO", "IO" + gpio, true);
+    });
     WriteParameter(param, category, "GPIO", "LEDType", false);
     WriteParameter(param, category, "GPIO", "LEDNumbers", false);
     WriteParameter(param, category, "GPIO", "LEDColor", false);
@@ -2432,11 +2011,11 @@ function UpdateInput() {
     WriteParameter(param, category, "System", "RSSIThreshold", true);
     WriteParameter(param, category, "System", "CPUFrequency", true);
 
-    WriteModelFiles();
+    await WriteModelFiles();
 }
 
-function WriteModelFiles() {
-    list_tflite = getTFLITEList();
+async function WriteModelFiles() {
+    list_tflite = await getTFLITEList();
 
     var _indexDig = document.getElementById("Digits_Model_value1");
     var _indexAna = document.getElementById("Analog_Model_value1");
@@ -2574,12 +2153,18 @@ function ReadParameterAll() {
     ReadParameter(param, "Webhook", "ApiKey", true);
     ReadParameter(param, "Webhook", "UploadImg", false);
 
-    ReadParameter(param, "GPIO", "IO0", true);
-    ReadParameter(param, "GPIO", "IO1", true);
-    ReadParameter(param, "GPIO", "IO3", true);
-    ReadParameter(param, "GPIO", "IO4", true);
-    ReadParameter(param, "GPIO", "IO12", true);
-    ReadParameter(param, "GPIO", "IO13", true);
+    (window.GPIO_AVAILABLE_PINS || []).forEach(function (gpio) {
+        if (category["GPIO"]["enabled"]) {
+            ReadParameter(param, "GPIO", "IO" + gpio, true);
+        } else {
+            // Clear stale validation errors when the complete GPIO category
+            // is disabled (e.g. after the user just unchecked the category).
+            for (var field = 1; field <= 6; ++field) {
+                var element = document.getElementById("GPIO_IO" + gpio + "_value" + field);
+                if (element) element.classList.remove("invalid-input");
+            }
+        }
+    });
     ReadParameter(param, "GPIO", "LEDType", false);
     ReadParameter(param, "GPIO", "LEDNumbers", false);
     ReadParameter(param, "GPIO", "LEDColor", false);
@@ -2614,7 +2199,7 @@ function ReadParameterAll() {
     // FormatDecimalValue(param, "PostProcessing", "MaxRateValue");
 }
 
-function UpdateAfterCategoryCheck() {
+async function UpdateAfterCategoryCheck() {
     ReadParameterAll();
     category["Analog"]["enabled"] = document.getElementById("Category_Analog_enabled").checked;
     category["Digits"]["enabled"] = document.getElementById("Category_Digits_enabled").checked;
@@ -2624,7 +2209,7 @@ function UpdateAfterCategoryCheck() {
     category["GPIO"]["enabled"] = document.getElementById("Category_GPIO_enabled").checked;
     category["Webhook"]["enabled"] = document.getElementById("Category_Webhook_enabled").checked;
 
-    UpdateInput();
+    await UpdateInput();
     var sel = document.getElementById("Numbers_value1");
     UpdateInputIndividual(sel);
 }
@@ -2650,18 +2235,8 @@ function UpdateExpertModus() {
         // document.getElementById(expert[i].id).style = _style;
     }
 
-    // Enable / Disable die Optionen in den Menues für die Auswahl. Falls kein Expertenmodus soll nur ein Wert (built-in-led oder externan-flash-ws281x) möglich sein
-    Array.from(document.querySelector("#GPIO_IO4_value1").options).forEach(function(option_element) {
-        if (option_element.value != "built-in-led") {
-            option_element.hidden = _hidden;
-        }
-    });	
-
-    Array.from(document.querySelector("#GPIO_IO12_value1").options).forEach(function(option_element) {
-        if (option_element.value != "external-flash-ws281x") {
-            option_element.hidden = _hidden;
-        }
-    });
+    // Generic user GPIO channels have no board-owned LED modes.
+    // Built-in flash/status LEDs remain controlled by their board-specific drivers.
 }
 
 function UpdateTooltipModus() {
@@ -2681,16 +2256,34 @@ function UpdateTooltipModus() {
     }
 }
 
-function saveTextAsFile() {
+async function saveTextAsFile() {
+    if (window.GPIO_PROFILE_LOADED !== true) {
+        firework.launch("The GPIO board profile is not available. Reload the page before saving configuration.", "danger", 10000);
+        return;
+    }
+
     ReadParameterAll();
-    if (document.getElementsByClassName("invalid-input").length > 0) {
-        firework.launch("Settings cannot be saved. Please check your entries!", 'danger', 30000);
+    const invalidInputs = Array.from(document.getElementsByClassName("invalid-input"));
+    if (invalidInputs.length > 0) {
+        const invalidDetails = invalidInputs.slice(0, 8).map(function (element) {
+            return (element.id || element.name || element.tagName) + "=" +
+                JSON.stringify(typeof element.value === "undefined" ? "" : element.value);
+        });
+        console.warn("Configuration save blocked by invalid fields:", invalidDetails);
+        firework.launch(
+            "Settings cannot be saved. Invalid field(s): " + invalidDetails.join(", "),
+            'danger',
+            30000
+        );
         return;
     }
 
 	ReadParameterAll();
 	WriteConfigININew();
-	SaveConfigToServer(domainname);
+	if (!await SaveConfigToServer(domainname)) {
+        firework.launch('Configuration could not be saved!', 'danger', 10000);
+        return;
+    }
 
     if(window.location.hash) {
         var hash = window.location.hash.substring(1); //Puts hash in variable, and removes the # character
@@ -2707,12 +2300,12 @@ function saveTextAsFile() {
 	}
 
 	if (changeCamValue == 1) {
-		camSettingsSet();
+		await camSettingsSet();
 		firework.launch('You have changed the camera settings, creating a new reference image and updating the alignment marks is mandatory!', 'success', 5000);
 	}
 }
 
-function camSettingsSet(){
+async function camSettingsSet(){
     document.getElementById("overlay").style.display = "block";
     document.getElementById("overlaytext").innerHTML = "Save Cam Settings...";
 	
@@ -2884,46 +2477,41 @@ function camSettingsSet(){
 	
     async function task() {
         while (true) {
-            var xhttp = new XMLHttpRequest();
-			
             if (durchlaufe > 10) {
                 document.getElementById("overlay").style.display = "none";
                 firework.launch('Save Cam Settings aborted, timeout!', 'danger', 5000);
                 return;
             }			
 
+            var responseText = "";
             try {
-                xhttp.open("GET", url, false);
-                xhttp.send();			
-            } catch (error){}				
+                const response = await fetch(url);
+                responseText = await response.text();
+            } catch (error) {}				
             
-            if (xhttp.responseText == "CamSettingsSet") {
+            if (responseText == "CamSettingsSet") {
                 document.getElementById("overlay").style.display = "none";
                 firework.launch('Cam Settings saved', 'success', 2000);
                 return;
             }
             else {
                 // Get status
-                var _xhttp = new XMLHttpRequest();
-                durchlaufe = durchlaufe + 1;				
-				
+                var statusText = "";
+                durchlaufe = durchlaufe + 1;
                 try {
-                    _xhttp.open("GET", domainname + "/statusflow", false);
-                    _xhttp.send();
+                    const statusResponse = await fetch(domainname + "/statusflow");
+                    statusText = await statusResponse.text();
                 }
-                catch (error){}
+                catch (error) {}
 
-                document.getElementById("overlaytext").innerHTML = "Device is busy, please wait.<br><br>Current step: " + _xhttp.responseText;
+                document.getElementById("overlaytext").innerHTML = "Device is busy, please wait.<br><br>Current step: " + statusText;
                 console.log("Device is busy, waiting 2s then checking again...");
                 await sleep(2000);
             }
         }   
     }
 
-    setTimeout(function() { 
-        // Delay so the overlay gets shown
-        task();
-    }, 1);
+    await task();
 }
 	
 function doReboot() {
@@ -3200,6 +2788,10 @@ function ReadParameter(_param, _cat, _name, _optional, _number = -1) {
             _param[_cat][_name]["enabled"] = document.getElementById(_cat+"_"+_name+"_enabled").checked;			
         }
 
+        // Do not validate optional GPIO channel values while that channel is disabled.
+        // Remove a previous error marker as well, so it cannot block unrelated saves.
+        var validateParameter = !_optional || _param[_cat][_name]["enabled"];
+
         for (var j = 1; j <= _param[_cat][_name]["anzParam"]; ++j) {
             let element = document.getElementById(_cat+"_"+_name+"_value"+j);
 			
@@ -3211,7 +2803,7 @@ function ReadParameter(_param, _cat, _name, _optional, _number = -1) {
             }
             else {
                 if ((_param[_cat][_name].checkRegExList != null) && (_param[_cat][_name].checkRegExList[j-1] != null)) {
-                    if (!element.value.match(_param[_cat][_name].checkRegExList[j-1])) {
+                    if (validateParameter && !element.value.match(_param[_cat][_name].checkRegExList[j-1])) {
                         element.classList.add("invalid-input");
                     } 
                     else {
@@ -3330,7 +2922,12 @@ function WriteParameter(_param, _category, _cat, _name, _optional, _number = -1)
                 element.checked = _param[_cat][_name]["value"+j] == "true";
             }
             else {
-                element.value = _param[_cat][_name]["value"+j];
+                // Keep the control's initial/default value if the config has no
+                // stored value for this parameter (e.g. a new dynamic GPIO channel).
+                var storedValue = _param[_cat][_name]["value"+j];
+                if (typeof storedValue !== "undefined" && storedValue !== null) {
+                    element.value = storedValue;
+                }
             }
         }	
     }
@@ -3366,8 +2963,249 @@ function openDescription() {
 }
 
 openDescription();
-LoadConfigNeu();
- 
+window.CONFIG_LOAD_PROMISE = LoadConfigNeu().catch(function (error) {
+    console.error('Could not initialize configuration editor:', error);
+    throw error;
+});
+
+/*
+ * Generate the GPIO editor from the active, audited board whitelist.
+ * Pin numbers and capability flags come only from the firmware.
+ */
+window.GPIO_AVAILABLE_PINS = [];
+
+(function loadBoardGpioCapabilities() {
+    var categoryCheckbox = document.getElementById("Category_GPIO_enabled");
+    var notice = document.getElementById("GPIO_profile_notice");
+    var table = document.getElementById("GPIO_dynamic_channels");
+    var CAP_INPUT = 1, CAP_OUTPUT = 2, CAP_PULL_UP = 4, CAP_PULL_DOWN = 8, CAP_INTERRUPT = 16, CAP_PWM = 32;
+
+    function unavailable(message) {
+        window.GPIO_PROFILE_LOADED = false;
+        window.GPIO_AVAILABLE_PINS = [];
+        if (table) table.innerHTML = "";
+        if (notice) {
+            notice.style.display = "";
+            notice.cells[0].textContent = "";
+            var strong = document.createElement("b");
+            strong.textContent = "GPIO configuration unavailable.";
+            notice.cells[0].appendChild(strong);
+            notice.cells[0].appendChild(document.createElement("br"));
+            notice.cells[0].appendChild(document.createTextNode(message));
+        }
+        if (categoryCheckbox) {
+            // Preserve the saved category state while loading or when no
+            // profile is available. The firmware remains fail-closed.
+            categoryCheckbox.disabled = true;
+        }
+    }
+
+    function addOption(select, value, label, enabled) {
+        var option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        option.disabled = !enabled;
+        select.appendChild(option);
+    }
+
+    function addRow(pin, className, label, control) {
+        var row = document.createElement("tr");
+        row.className = "GPIO_IO" + pin + " GPIO_item expert " + (className || "");
+        var left = document.createElement("td");
+        left.className = "indent2";
+        var text = document.createElement("span");
+        text.className = "GPIO_IO" + pin + " GPIO_item";
+        text.textContent = label;
+        left.appendChild(text);
+        var middle = document.createElement("td");
+        middle.appendChild(control);
+        var right = document.createElement("td");
+        row.appendChild(left);
+        row.appendChild(middle);
+        row.appendChild(right);
+        table.appendChild(row);
+    }
+
+    function makeChannel(pin, caps) {
+        var prefix = "GPIO_IO" + pin;
+        var first = document.createElement("tr");
+        first.className = prefix + " GPIO_item";
+        var labelCell = document.createElement("td");
+        labelCell.className = "indent1";
+        var enabled = document.createElement("input");
+        enabled.type = "checkbox";
+        enabled.id = prefix + "_enabled";
+        enabled.onclick = function () {
+            InvertEnableItem("GPIO", "IO" + pin);
+            enforceChannelLimit(enabled);
+        };
+        var label = document.createElement("label");
+        label.htmlFor = enabled.id;
+        var title = document.createElement("span");
+        title.id = prefix + "_text";
+        title.textContent = "GPIO" + pin + " configuration";
+        label.appendChild(title);
+        labelCell.appendChild(enabled);
+        labelCell.appendChild(label);
+
+        var modeCell = document.createElement("td");
+        var mode = document.createElement("select");
+        mode.id = prefix + "_value1";
+        addOption(mode, "input", "Input", !!(caps & CAP_INPUT));
+        addOption(mode, "input-pullup", "Input pull-up", !!((caps & CAP_INPUT) && (caps & CAP_PULL_UP)));
+        addOption(mode, "input-pulldown", "Input pull-down", !!((caps & CAP_INPUT) && (caps & CAP_PULL_DOWN)));
+        addOption(mode, "output", "Output", !!(caps & CAP_OUTPUT));
+        modeCell.appendChild(mode);
+
+        var resolution = document.createElement("input");
+        resolution.type = "hidden";
+        resolution.id = prefix + "_value3";
+        resolution.value = "10";
+        modeCell.appendChild(resolution);
+
+        var supportedModes = Array.from(mode.options).filter(function (option) { return !option.disabled; });
+        if (!supportedModes.length) {
+            throw new Error("GPIO" + pin + " has no supported input/output mode");
+        }
+        mode.value = supportedModes[0].value;
+
+        // GPIO defaults depend on the active profile: the first supported mode
+        // can differ between pins and boards. Fill missing fields individually so
+        // partial legacy entries remain usable without changing their enabled state.
+        var gpioParameter = param.GPIO["IO" + pin];
+        var gpioDefaults = [mode.value, "disabled", "10", "false", "false", "GPIO" + pin];
+        if (!gpioParameter.found) {
+            gpioParameter.found = true;
+            gpioParameter.enabled = false;
+        }
+        for (var gpioDefaultIndex = 0; gpioDefaultIndex < gpioDefaults.length; ++gpioDefaultIndex) {
+            var gpioValueName = "value" + (gpioDefaultIndex + 1);
+            if (gpioParameter[gpioValueName] === null ||
+                typeof gpioParameter[gpioValueName] === "undefined" ||
+                gpioParameter[gpioValueName] === "") {
+                gpioParameter[gpioValueName] = gpioDefaults[gpioDefaultIndex];
+            }
+        }
+
+        first.appendChild(labelCell);
+        first.appendChild(modeCell);
+        first.appendChild(document.createElement("td"));
+        table.appendChild(first);
+
+        var interrupt = document.createElement("select");
+        interrupt.id = prefix + "_value2";
+        var interruptSupported = !!(caps & CAP_INTERRUPT) && !!(caps & CAP_INPUT);
+        ["disabled", "rising-edge", "falling-edge", "rising-and-falling", "low-level-trigger", "high-level-trigger"]
+            .forEach(function (v) { addOption(interrupt, v, v, v === "disabled" || interruptSupported); });
+        addRow(pin, "", "Interrupt", interrupt);
+
+        var mqtt = document.createElement("input");
+        mqtt.type = "checkbox";
+        mqtt.id = prefix + "_value4";
+        addRow(pin, "", "Enable MQTT", mqtt);
+
+        var http = document.createElement("input");
+        http.type = "checkbox";
+        http.id = prefix + "_value5";
+        addRow(pin, "", "Enable REST API", http);
+
+        var name = document.createElement("input");
+        name.type = "text";
+        name.maxLength = 99;
+        name.id = prefix + "_value6";
+        name.value = "GPIO" + pin;
+        addRow(pin, "", "Name", name);
+    }
+
+    function enforceChannelLimit(changed) {
+        var active = window.GPIO_AVAILABLE_PINS.filter(function (pin) {
+            var checkbox = document.getElementById("GPIO_IO" + pin + "_enabled");
+            return checkbox && checkbox.checked;
+        });
+        var max = window.GPIO_MAX_CHANNELS || 4;
+        if (active.length > max) {
+            changed.checked = false;
+            InvertEnableItem("GPIO", changed.id.replace("GPIO_IO", "").replace("_enabled", ""));
+            if (typeof firework !== "undefined") {
+                firework.launch("A maximum of " + max + " GPIO channels can be enabled.", "warning", 5000);
+            }
+        }
+    }
+
+    unavailable("Loading the active board profile…");
+    window.CONFIG_LOAD_PROMISE
+        .then(function () {
+            if (!param || !category) {
+                throw new Error("Configuration is not available");
+            }
+            return fetch("/GPIO?capabilities=1", { method: "GET", cache: "no-store" });
+        })
+        .then(function (response) {
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            return response.json();
+        })
+        .then(function (profile) {
+            if (!profile || !Array.isArray(profile.pins) ||
+                !Number.isInteger(profile.maxChannels) || profile.maxChannels < 1 ||
+                profile.maxChannels > 4) {
+                throw new Error("Invalid board GPIO profile response");
+            }
+
+            // A valid empty whitelist is a valid profile (the board may have no safe user pins).
+            window.GPIO_PROFILE_LOADED = true;
+            var seen = {};
+            var pins = profile.pins.filter(function (pin) {
+                if (!pin || !Number.isInteger(pin.gpio) || pin.gpio < 0 ||
+                    !Number.isInteger(pin.capabilities) || pin.capabilities <= 0 ||
+                    seen[pin.gpio]) return false;
+                seen[pin.gpio] = true;
+                return true;
+            });
+
+            window.GPIO_MAX_CHANNELS = profile.maxChannels;
+            window.GPIO_AVAILABLE_PINS = pins.map(function (pin) { return pin.gpio; });
+            for (var gpio = 0; gpio <= 48; ++gpio) {
+                if (window.GPIO_AVAILABLE_PINS.indexOf(gpio) === -1) {
+                    param.GPIO["IO" + gpio].enabled = false;
+                }
+            }
+            pins.forEach(function (pin) { makeChannel(pin.gpio, pin.capabilities); });
+
+            if (notice) notice.style.display = pins.length ? "none" : "";
+            if (!pins.length) {
+                // The profile was fetched and validated successfully; an empty whitelist
+                // is a valid, safe board configuration, not a transport/profile error.
+                if (categoryCheckbox) categoryCheckbox.disabled = true;
+                if (notice) {
+                    notice.style.display = "";
+                    notice.cells[0].textContent = "";
+                    var strong = document.createElement("b");
+                    strong.textContent = "No user-configurable GPIO pins on this board.";
+                    notice.cells[0].appendChild(strong);
+                    notice.cells[0].appendChild(document.createElement("br"));
+                    notice.cells[0].appendChild(document.createTextNode(
+                        "The active board profile (" + profile.profile +
+                        ") does not whitelist any user GPIO pins. Board-owned pins remain reserved."));
+                }
+                setVisible("GPIO_item", false);
+                return;
+            }
+
+            if (categoryCheckbox) {
+                categoryCheckbox.disabled = false;
+                categoryCheckbox.checked = !!category.GPIO.enabled;
+            }
+            window.GPIO_AVAILABLE_PINS.forEach(function (pin) {
+                WriteParameter(param, category, "GPIO", "IO" + pin, true);
+            });
+            setVisible("GPIO_item", !!category.GPIO.enabled);
+        })
+        .catch(function (error) {
+            unavailable("Could not initialize the configuration or read the firmware board profile (" +
+                error.message + "). GPIO stays locked for safety.");
+        });
+})();;
+
 </script>
 </body>
 </html>

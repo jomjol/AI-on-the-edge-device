@@ -338,10 +338,6 @@ void ClassFlowControll::InitFlow(std::string config)
 {
     setStatus("Initialization", "Initialization");
 
-    //#ifdef ENABLE_MQTT
-        //MQTTPublish(mqttServer_getMainTopic() + "/" + "status", "Initialization", 1, false); // Right now, not possible -> MQTT Service is going to be started later
-    //#endif //ENABLE_MQTT
-    
     string line;
     flowpostprocessing = NULL;
 
@@ -434,14 +430,6 @@ bool ClassFlowControll::doFlow(string time)
     #ifdef DEBUG_DETAIL_ON 
         LogFile.WriteHeapInfo("ClassFlowControll::doFlow - Start");
     #endif
-
-    /* Check if we have a valid date/time and if not restart the NTP client */
-   /* if (! getTimeIsSet()) {
-        LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Time not set, restarting NTP Client!");
-        restartNtpClient();
-    }*/
-
-    //checkNtpStatus(0);
 
     for (int i = 0; i < FlowControll.size(); ++i) {
         zw_time = getCurrentTimeString("%H:%M:%S");
@@ -737,7 +725,11 @@ esp_err_t ClassFlowControll::GetJPGStream(std::string _fn, httpd_req_t *req)
         }
         else {
             LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "ClassFlowControll::GetJPGStream: alg.jpg cannot be served");
-            return ESP_FAIL;
+            std::string filename = "/sdcard/html/Flowstate_at_work.jpg";
+            result = send_file(req, filename);
+            /* Respond with an empty chunk to signal HTTP response completion */
+            httpd_resp_send_chunk(req, NULL, 0);
+            return result;
         }
     }
     else if (_fn == "alg_roi.jpg") {
@@ -746,94 +738,24 @@ esp_err_t ClassFlowControll::GetJPGStream(std::string _fn, httpd_req_t *req)
             if (status.find("Initialization (delayed)") != -1) {
                 std::string filename = "/sdcard/html/Flowstate_initialization_delayed.jpg";
                 result = send_file(req, filename);
-                /*    
-                FILE* file = fopen("/sdcard/html/Flowstate_initialization_delayed.jpg", "rb"); 
-
-                if (!file) {
-                    LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "File /sdcard/html/Flowstate_initialization_delayed.jpg not found");
-                    return ESP_FAIL;
-                }
-
-                fseek(file, 0, SEEK_END);
-                long fileSize = ftell(file); // how long is the file ?
-                fseek(file, 0, SEEK_SET); // reset
-
-                unsigned char* fileBuffer = (unsigned char*) malloc(fileSize);
-
-                if (!fileBuffer) {
-                    LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "ClassFlowControll::GetJPGStream: Not enough memory to create fileBuffer: " + std::to_string(fileSize));
-                    fclose(file);  
-                    return ESP_FAIL;
-                }
-
-                fread(fileBuffer, fileSize, 1, file);
-                fclose(file);
-
-                httpd_resp_set_type(req, "image/jpeg");
-                result = httpd_resp_send(req, (const char *)fileBuffer, fileSize); 
-                free(fileBuffer);
-                */
+				/* Respond with an empty chunk to signal HTTP response completion */
+                httpd_resp_send_chunk(req, NULL, 0);
+				return result;
             }
             else if (status.find("Initialization") != -1) {
                 std::string filename = "/sdcard/html/Flowstate_initialization.jpg";
                 result = send_file(req, filename);
-                /*
-                FILE* file = fopen("/sdcard/html/Flowstate_initialization.jpg", "rb"); 
-
-                if (!file) {
-                    LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "File /sdcard/html/Flowstate_initialization.jpg not found");
-                    return ESP_FAIL;
-                }
-
-                fseek(file, 0, SEEK_END);
-                long fileSize = ftell(file); // how long is the file ?
-                fseek(file, 0, SEEK_SET); // reset
-
-                unsigned char* fileBuffer = (unsigned char*) malloc(fileSize);
-
-                if (!fileBuffer) {
-                    LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "ClassFlowControll::GetJPGStream: Not enough memory to create fileBuffer: " + std::to_string(fileSize));
-                    fclose(file);  
-                    return ESP_FAIL;
-                }
-
-                fread(fileBuffer, fileSize, 1, file);
-                fclose(file);
-
-                httpd_resp_set_type(req, "image/jpeg");
-                result = httpd_resp_send(req, (const char *)fileBuffer, fileSize); 
-                free(fileBuffer);
-                */
+				/* Respond with an empty chunk to signal HTTP response completion */
+                httpd_resp_send_chunk(req, NULL, 0);
+				return result;
             }
             else if (status.find("Take Image") != -1) {
                 if (flowalignment != NULL) {
                     std::string filename = "/sdcard/html/Flowstate_take_image.jpg";
                     result = send_file(req, filename);
-                    /*
-                    FILE* file = fopen("/sdcard/html/Flowstate_take_image.jpg", "rb");    
-
-                    if (!file) {
-                        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "File /sdcard/html/Flowstate_take_image.jpg not found");
-                        return ESP_FAIL;
-                    }
-
-                    fseek(file, 0, SEEK_END);
-                    flowalignment->AlgROI->size = ftell(file); // how long is the file ?
-                    fseek(file, 0, SEEK_SET); // reset
-                    
-                    if (flowalignment->AlgROI->size > MAX_JPG_SIZE) {
-                        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "File /sdcard/html/Flowstate_take_image.jpg (" + std::to_string(flowalignment->AlgROI->size) +
-                                                                ") > allocated buffer (" + std::to_string(MAX_JPG_SIZE) + ")");
-                        fclose(file);
-                        return ESP_FAIL;
-                    }
-
-                    fread(flowalignment->AlgROI->data, flowalignment->AlgROI->size, 1, file);
-                    fclose(file);
-
-                    httpd_resp_set_type(req, "image/jpeg");
-                    result = httpd_resp_send(req, (const char *)flowalignment->AlgROI->data, flowalignment->AlgROI->size);
-                    */
+                    /* Respond with an empty chunk to signal HTTP response completion */
+                    httpd_resp_send_chunk(req, NULL, 0);
+                    return result;
                 }
                 else {
                     LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "ClassFlowControll::GetJPGStream: alg_roi.jpg cannot be served -> alg.jpg is going to be served!");
@@ -841,8 +763,11 @@ esp_err_t ClassFlowControll::GetJPGStream(std::string _fn, httpd_req_t *req)
                         _send = flowalignment->ImageBasis;
                     }
                     else {
-                        httpd_resp_send(req, NULL, 0);
-                        return ESP_OK;
+                        std::string filename = "/sdcard/html/Flowstate_at_work.jpg";
+                        result = send_file(req, filename);
+                        /* Respond with an empty chunk to signal HTTP response completion */
+                        httpd_resp_send_chunk(req, NULL, 0);
+                        return result;
                     }
                 }
             }
@@ -854,23 +779,28 @@ esp_err_t ClassFlowControll::GetJPGStream(std::string _fn, httpd_req_t *req)
                     }
                 }
 
-                // A missing preview must not fall back to ImageBasis: that would
-                // make the single HTTP server task wait on the global image lock.
-                LogFile.WriteToFile(ESP_LOG_WARN, TAG, "ClassFlowControll::GetJPGStream: ROI preview is not ready");
-                httpd_resp_set_status(req, "503 Service Unavailable");
-                httpd_resp_set_type(req, "text/plain");
-                return httpd_resp_send(req, "ROI preview not ready", HTTPD_RESP_USE_STRLEN);
+                std::string filename = "/sdcard/html/Flowstate_at_work.jpg";
+                result = send_file(req, filename);
+                /* Respond with an empty chunk to signal HTTP response completion */
+                httpd_resp_send_chunk(req, NULL, 0);
+                return result;
             }
         #else
             if (!flowalignment) {
                 ESP_LOGD(TAG, "ClassFloDControll::GetJPGStream: FlowAlignment is not (yet) initialized. Interrupt serving!");
-                httpd_resp_send(req, NULL, 0);
-                return ESP_FAIL;
+                std::string filename = "/sdcard/html/Flowstate_at_work.jpg";
+                result = send_file(req, filename);
+                /* Respond with an empty chunk to signal HTTP response completion */
+                httpd_resp_send_chunk(req, NULL, 0);
+                return result;
             }
 
             if (flowalignment->ImageBasis == NULL || !flowalignment->ImageBasis->ImageOkay()) {
-                httpd_resp_send(req, NULL, 0);
-                return ESP_FAIL;
+                std::string filename = "/sdcard/html/Flowstate_at_work.jpg";
+                result = send_file(req, filename);
+                /* Respond with an empty chunk to signal HTTP response completion */
+                httpd_resp_send_chunk(req, NULL, 0);
+                return result;
             }
             _send = new (std::nothrow) CImageBasis("alg_roi", flowalignment->ImageBasis);
 
@@ -879,7 +809,8 @@ esp_err_t ClassFlowControll::GetJPGStream(std::string _fn, httpd_req_t *req)
                 if (flowdigit) flowdigit->DrawROI(_send);
                 if (flowanalog) flowanalog->DrawROI(_send);
                 _sendDelete = true;
-            } else {
+            } 
+			else {
                 LogFile.WriteToFile(ESP_LOG_WARN, TAG, "ClassFlowControll::GetJPGStream: Not enough memory to create alg_roi.jpg -> alg.jpg is going to be served!");
                 delete _send;
                 _send = flowalignment->ImageBasis;

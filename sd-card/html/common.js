@@ -72,6 +72,67 @@ function LoadHostname() {
 var fwVersion = "";
 var webUiVersion = "";
 
+// Load all startup metadata from one sysinfo request instead of three /info requests.
+function LoadStartupInfo() {
+    var xhttp = new XMLHttpRequest();
+    xhttp.onreadystatechange = function() {
+        if (xhttp.readyState !== 4) {
+            return;
+        }
+
+        if (xhttp.status < 200 || xhttp.status >= 300) {
+            console.warn("Could not load startup information:", xhttp.status, xhttp.responseText);
+            fwVersion = "NaN";
+            webUiVersion = "NaN";
+            return;
+        }
+
+        try {
+            var response = JSON.parse(xhttp.responseText);
+            var info = Array.isArray(response) ? response[0] : response;
+            if (!info || typeof info !== "object") {
+                throw new Error("Invalid system information response");
+            }
+
+            var hostname = info.hostname || "";
+            if (hostname) {
+                document.title = hostname + " - AI on the edge";
+                var title = document.getElementById("id_title");
+                if (title) {
+                    title.innerHTML = "Digitizer - AI on the edge - " + hostname;
+                }
+            }
+
+            fwVersion = info.firmwareVersion || "NaN";
+            webUiVersion = info.htmlVersion || "NaN";
+
+            var version = document.getElementById("Version");
+            if (version) {
+                version.innerHTML = fwVersion;
+            }
+
+            console.log(fwVersion);
+            console.log("Web UI Version: " + webUiVersion);
+            compareVersions();
+        }
+        catch (error) {
+            console.warn("Could not parse startup information:", error);
+            fwVersion = "NaN";
+            webUiVersion = "NaN";
+        }
+    };
+
+    try {
+        xhttp.open("GET", getDomainname() + "/sysinfo", true);
+        xhttp.send();
+    }
+    catch (error) {
+        console.warn("Could not request startup information:", error);
+        fwVersion = "NaN";
+        webUiVersion = "NaN";
+    }
+}
+
 function LoadFwVersion() {
     _domainname = getDomainname(); 
 

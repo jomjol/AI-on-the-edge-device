@@ -324,39 +324,27 @@ esp_err_t handler_init(httpd_req_t *req)
     return ESP_OK;
 }
 
-esp_err_t handler_stream(httpd_req_t *req)
+static esp_err_t handler_stream_worker(httpd_req_t *req)
 {
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("handler_stream - Start");
-    ESP_LOGD(TAG, "handler_stream uri: %s", req->uri);
-#endif
-
-    char _query[50] = ""; // stays empty when the request has no query string
+    char _query[50] = "";
     char _value[10];
     bool flashlightOn = false;
 
     if (httpd_req_get_url_query_str(req, _query, 50) == ESP_OK)
     {
-        //        ESP_LOGD(TAG, "Query: %s", _query);
-        if (httpd_query_key_value(_query, "flashlight", _value, 10) == ESP_OK)
+        if (httpd_query_key_value(_query, "flashlight", _value, 10) == ESP_OK &&
+            strlen(_value) > 0)
         {
-#ifdef DEBUG_DETAIL_ON
-            ESP_LOGD(TAG, "flashlight is found%s", _value);
-#endif
-            if (strlen(_value) > 0)
-            {
-                flashlightOn = true;
-            }
+            flashlightOn = true;
         }
     }
 
-    Camera.CaptureToStream(req, flashlightOn);
+    return Camera.CaptureToStream(req, flashlightOn);
+}
 
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("handler_stream - Done");
-#endif
-
-    return ESP_OK;
+esp_err_t handler_stream(httpd_req_t *req)
+{
+    return dispatch_camera_http_request_async(req, handler_stream_worker, "stream");
 }
 
 esp_err_t handler_flow_start(httpd_req_t *req)
@@ -683,7 +671,8 @@ esp_err_t handler_wasserzaehler(httpd_req_t *req)
         if (query.find("full") != std::string::npos)
         {
             std::string txt;
-            txt = "<body style=\"font-family: arial\">";
+            httpd_resp_set_type(req, "text/html; charset=utf-8");
+            txt = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"></head><body style=\"font-family: arial\">";
 
             if ((countRounds <= 1) && (status != std::string("Flow finished")))
             {
@@ -696,6 +685,11 @@ esp_err_t handler_wasserzaehler(httpd_req_t *req)
             }
 
             httpd_resp_sendstr_chunk(req, txt.c_str());
+        }
+
+        if (query.find("full") == std::string::npos)
+        {
+            httpd_resp_set_type(req, "text/plain");
         }
 
         zw = flowctrl.getReadout(_rawValue, _noerror, 0);
@@ -717,8 +711,7 @@ esp_err_t handler_wasserzaehler(httpd_req_t *req)
             else
             {
                 /* Digit ROIs */
-                txt = "<body style=\"font-family: arial\">";
-                txt += "<hr><h3>Recognized Digit ROIs (previous round)</h3>\n";
+                txt = "<hr><h3>Recognized Digit ROIs (previous round)</h3>\n";
                 txt += "<table style=\"border-spacing: 5px\"><tr style=\"text-align: center; vertical-align: top;\">\n";
 
                 std::vector<HTMLInfo *> htmlinfodig;
@@ -808,6 +801,11 @@ esp_err_t handler_wasserzaehler(httpd_req_t *req)
             }
         }
 
+        if (query.find("full") != std::string::npos)
+        {
+            httpd_resp_sendstr_chunk(req, "</body></html>");
+        }
+
         /* Respond with an empty chunk to signal HTTP response completion */
         httpd_resp_sendstr_chunk(req, NULL);
     }
@@ -845,6 +843,12 @@ esp_err_t handler_editflow(httpd_req_t *req)
 #endif
             _task = std::string(_valuechar);
         }
+    }
+
+    if (_task.compare("lists") == 0)
+    {
+        ESP_LOGD(TAG, "Get combined editflow lists");
+        return get_editflow_lists_file_handler(req);
     }
 
     if (_task.compare("namenumbers") == 0)
@@ -1766,8 +1770,17 @@ void task_autodoFlow(void *pvParameter)
 #ifdef DEBUG_DETAIL_ON
             ESP_LOGD(TAG, "Remove older log files");
 #endif
+            int64_t cleanupStartUs = esp_timer_get_time();
             LogFile.RemoveOldLogFile();
+            LogFile.WriteToFile(ESP_LOG_INFO, TAG,
+                                "Timing RemoveOldLogFile: " +
+                                std::to_string((esp_timer_get_time() - cleanupStartUs) / 1000) + " ms");
+
+            cleanupStartUs = esp_timer_get_time();
             LogFile.RemoveOldDataLog();
+            LogFile.WriteToFile(ESP_LOG_INFO, TAG,
+                                "Timing RemoveOldDataLog: " +
+                                std::to_string((esp_timer_get_time() - cleanupStartUs) / 1000) + " ms");
         }
 
         // Round finished -> Logfile
@@ -1851,118 +1864,83 @@ void register_server_main_flow_task_uri(httpd_handle_t server)
 
     camuri.uri = "/doinit";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_init);
-    camuri.user_ctx = (void *)"Light On";
-    httpd_register_uri_handler(server, &camuri);
-
-    // Legacy API => New: "/setPreValue"
-    camuri.uri = "/setPreValue.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_prevalue);
-    camuri.user_ctx = (void *)"Prevalue";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/setPreValue";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_prevalue);
-    camuri.user_ctx = (void *)"Prevalue";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/flow_start";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_flow_start);
-    camuri.user_ctx = (void *)"Flow Start";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/flow_pause";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_flow_pause);
-    camuri.user_ctx = (void *)"Flow Pause";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/flow_resume";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_flow_resume);
-    camuri.user_ctx = (void *)"Flow Resume";
-    httpd_register_uri_handler(server, &camuri);
-
-    camuri.uri = "/statusflow.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_statusflow);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/statusflow";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_statusflow);
-    camuri.user_ctx = (void *)"Light Off";
-    httpd_register_uri_handler(server, &camuri);
-
-    // Legacy API => New: "/cpu_temperature"
-    camuri.uri = "/cputemp.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_cputemp);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/cpu_temperature";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_cputemp);
-    camuri.user_ctx = (void *)"Light Off";
-    httpd_register_uri_handler(server, &camuri);
-
-    // Legacy API => New: "/rssi"
-    camuri.uri = "/rssi.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_rssi);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/rssi";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_rssi);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/date";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_current_date);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/uptime";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_uptime);
-    camuri.user_ctx = (void *)"Light Off";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/editflow";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_editflow);
-    camuri.user_ctx = (void *)"EditFlow";
-    httpd_register_uri_handler(server, &camuri);
-
-    // Legacy API => New: "/value"
-    camuri.uri = "/value.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_wasserzaehler);
-    camuri.user_ctx = (void *)"Value";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/value";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_wasserzaehler);
-    camuri.user_ctx = (void *)"Value";
-    httpd_register_uri_handler(server, &camuri);
-
-    // Legacy API => New: "/value"
-    camuri.uri = "/wasserzaehler.html";
-    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_wasserzaehler);
-    camuri.user_ctx = (void *)"Wasserzaehler";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/json";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_json);
-    camuri.user_ctx = (void *)"JSON";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/heap";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_get_heap);
-    camuri.user_ctx = (void *)"Heap";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/stream";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_stream);
-    camuri.user_ctx = (void *)"stream";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     /** will handle metrics requests */
     camuri.uri = "/metrics";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_openmetrics);
-    camuri.user_ctx = (void *)"metrics";
+    camuri.user_ctx = NULL;
     httpd_register_uri_handler(server, &camuri);
 
     /** when adding a new handler, make sure to increment the value for config.max_uri_handlers in `main/server_main.cpp` */
