@@ -1,6 +1,7 @@
 # [Unreleased]
 
 ### Core Changes and Bug fixes
+- fix(mqtt): announce the raw value to Home Assistant without unit and numeric classes [#4216](https://github.com/jomjol/AI-on-the-edge-device/pull/4216)
 - feat(postprocessing): support rolling last digits (ContinuousLastDigit) [#4191](https://github.com/jomjol/AI-on-the-edge-device/pull/4191)
 - Use unsigned literal for camera power-down pin bit mask [#4186](https://github.com/jomjol/AI-on-the-edge-device/pull/4186)
 - Apply configured time zone even when NTP is disabled [#4185](https://github.com/jomjol/AI-on-the-edge-device/pull/4185)
