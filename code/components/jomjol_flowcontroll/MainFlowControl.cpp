@@ -1786,10 +1786,15 @@ void InitializeFlowTask(void)
     ESP_LOGD(TAG, "getESPHeapInfo: %s", getESPHeapInfo().c_str());
 
     uint32_t stackSize = 16 * 1024;
-    // Pin the flow (take image -> alignment -> neural network) to core 1.
-    // Core 0 also runs the WiFi / LWIP stack, the HTTP server and MQTT, which got starved
-    // by the PSRAM-heavy image processing when both shared core 0 (web UI stalled during rounds).
-    xReturned = xTaskCreatePinnedToCore(&task_autodoFlow, "task_autodoFlow", stackSize, NULL, tskIDLE_PRIORITY + 2, &xHandletask_autodoFlow, 1);
+    // Keep the flow task on core 0 together with the WiFi / LWIP stack.
+    // Pinning it to core 1 looked like the obvious performance improvement (core 1 was
+    // idle and the web interface stalls during rounds), but on an AI-Thinker ESP32-CAM
+    // (classic ESP32, rev 301) it reliably made the radio die ~10 minutes into
+    // operation and caused a silent crash-reboot after ~90 minutes, while the same
+    // firmware built without the pinning ran stable. Root cause unknown (the panic
+    // backtrace only goes to the serial console), most likely an interaction with the
+    // esp32-camera driver's I2S DMA handling.
+    xReturned = xTaskCreatePinnedToCore(&task_autodoFlow, "task_autodoFlow", stackSize, NULL, tskIDLE_PRIORITY + 2, &xHandletask_autodoFlow, 0);
 
     if (xReturned != pdPASS)
     {
