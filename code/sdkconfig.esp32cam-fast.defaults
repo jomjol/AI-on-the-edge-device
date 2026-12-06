@@ -1,0 +1,24 @@
+################################################## 
+# Performance profile (env: esp32cam-fast)
+#
+# ONLY FOR BOARDS WITH ESP32 SILICON REVISION 3 OR NEWER!
+# The ESP32 silicon revision is exposed by the /metrics endpoint
+# (ai_on_the_edge_device_chip_revision) after the first update.
+#
+# 80 MHz PSRAM is not guaranteed to be stable on older revisions.
+# Higher clock speeds increase power consumption and heat.
+##################################################
+
+# CPU frequency: 240 MHz instead of the default 160 MHz
+CONFIG_ESP32_DEFAULT_CPU_FREQ_240=y
+CONFIG_ESP32_DEFAULT_CPU_FREQ_MHZ=240
+
+# PSRAM: 80 MHz instead of 40 MHz.
+# The image buffers, the tensor arena and the models live in the PSRAM,
+# so the alignment, rotation and CNN phases are heavily PSRAM bandwidth bound.
+CONFIG_SPIRAM_SPEED_40M=n
+CONFIG_SPIRAM_SPEED_80M=y
+
+# Optimize for speed (-O2) instead of size (-Os)
+CONFIG_COMPILER_OPTIMIZATION_SIZE=n
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
