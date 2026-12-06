@@ -1,24 +1,30 @@
-################################################## 
+##################################################
 # Performance profile (env: esp32cam-fast)
 #
-# ONLY FOR BOARDS WITH ESP32 SILICON REVISION 3 OR NEWER!
-# The ESP32 silicon revision is exposed by the /metrics endpoint
-# (ai_on_the_edge_device_chip_revision) after the first update.
+# CPU frequency: 240 MHz instead of the default 160 MHz.
+# Note: higher clock speeds increase power consumption and heat.
 #
-# 80 MHz PSRAM is not guaranteed to be stable on older revisions.
-# Higher clock speeds increase power consumption and heat.
+# The image processing and TFLite components are built with -O2 in every
+# environment (see their CMakeLists.txt), so this profile only changes the
+# CPU frequency.
+#
+# PSRAM at 80 MHz is NOT enabled here:
+# On the classic ESP32, CONFIG_SPIRAM_SPEED_80M additionally requires
+# CONFIG_ESPTOOLPY_FLASHFREQ_80M (Kconfig dependency), and the flash
+# frequency is fixed by the BOOTLOADER. An OTA update cannot replace the
+# bootloader, so enabling it would brick devices that were flashed over
+# OTA. To use it, a full serial reflash (bootloader + partition table +
+# firmware) is required:
+#
+#   # CONFIG_ESPTOOLPY_FLASHFREQ_40M is not set
+#   CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+#   # CONFIG_SPIRAM_SPEED_40M is not set
+#   CONFIG_SPIRAM_SPEED_80M=y
+#
+# Global -O2 (CONFIG_COMPILER_OPTIMIZATION_PERF) does not fit the 1900k
+# OTA partitions (102% of the app partition).
 ##################################################
 
 # CPU frequency: 240 MHz instead of the default 160 MHz
 CONFIG_ESP32_DEFAULT_CPU_FREQ_240=y
 CONFIG_ESP32_DEFAULT_CPU_FREQ_MHZ=240
-
-# PSRAM: 80 MHz instead of 40 MHz.
-# The image buffers, the tensor arena and the models live in the PSRAM,
-# so the alignment, rotation and CNN phases are heavily PSRAM bandwidth bound.
-CONFIG_SPIRAM_SPEED_40M=n
-CONFIG_SPIRAM_SPEED_80M=y
-
-# Optimize for speed (-O2) instead of size (-Os)
-CONFIG_COMPILER_OPTIMIZATION_SIZE=n
-CONFIG_COMPILER_OPTIMIZATION_PERF=y
