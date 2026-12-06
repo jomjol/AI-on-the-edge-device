@@ -1,6 +1,11 @@
 # [Unreleased]
 
 ### Core Changes and Bug fixes
+- perf(flow): run the flow task on core 1 so it no longer competes with WiFi / MQTT / HTTP on core 0 (web UI used to stall during rounds)
+- perf(cnn): bulk convert the ROI to the float input tensor instead of per-pixel GetPixelColor calls
+- perf(build): -O2 for the image processing and TFLite components (firmware is otherwise built with -Os)
+- feat(metrics): expose the ESP32 silicon revision and CPU frequency via /metrics
+- new build env `esp32cam-fast`: 240 MHz CPU, 80 MHz PSRAM, -O2 (only for silicon revision 3+)
 - feat(postprocessing): support rolling last digits (ContinuousLastDigit) [#4191](https://github.com/jomjol/AI-on-the-edge-device/pull/4191)
 - Use unsigned literal for camera power-down pin bit mask [#4186](https://github.com/jomjol/AI-on-the-edge-device/pull/4186)
 - Apply configured time zone even when NTP is disabled [#4185](https://github.com/jomjol/AI-on-the-edge-device/pull/4185)
