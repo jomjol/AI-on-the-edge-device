@@ -1,6 +1,7 @@
 # [Unreleased]
 
 ### Core Changes and Bug fixes
+- perf(wifi): keep the WiFi radio active by default (no modem sleep) so the web interface stays responsive; optional "WIFIPowerSave = true" in wlan.ini re-enables it. With the IDF default (modem sleep) every request had to wait for the next DTIM beacon window, which made small requests take seconds and images load at ~1 KB/s, depending on the AP's DTIM interval.
 - perf(flow): run the flow task on core 1 so it no longer competes with WiFi / MQTT / HTTP on core 0 (web UI used to stall during rounds)
 - perf(cnn): bulk convert the ROI to the float input tensor instead of per-pixel GetPixelColor calls
 - perf(build): -O2 for the image processing and TFLite components (firmware is otherwise built with -Os)
