@@ -1,6 +1,7 @@
 # [Unreleased]
 
 ### Core Changes and Bug fixes
+- perf(wifi): keep the WiFi radio active by default (no modem sleep) so the web interface stays responsive; optional "WIFIPowerSave = true" in wlan.ini re-enables it. With the IDF default (modem sleep) every request had to wait for the next DTIM beacon window, which made small requests take seconds and images load at ~1 KB/s, depending on the AP's DTIM interval.
 - Preserve AntiAliasing through the config editor, add GUI control [#4144](https://github.com/jomjol/AI-on-the-edge-device/pull/4144)
 - feat(postprocessing): support rolling last digits (ContinuousLastDigit) [#4191](https://github.com/jomjol/AI-on-the-edge-device/pull/4191)
 - Use unsigned literal for camera power-down pin bit mask [#4186](https://github.com/jomjol/AI-on-the-edge-device/pull/4186)

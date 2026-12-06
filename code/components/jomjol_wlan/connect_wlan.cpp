@@ -651,6 +651,32 @@ esp_err_t wifi_init_sta(void)
 		return retval;
 	}
 
+    // The IDF default is modem sleep (WIFI_PS_MIN_MODEM): the radio only wakes up
+    // at every DTIM beacon window, so every request has to wait for the next
+    // window. On access points with a long DTIM interval this makes the web
+    // interface crawl (seconds for small files, ~1 KB/s for images). These
+    // devices run on mains power, so keep the radio active by default.
+    // "WIFIPowerSave = true" in wlan.ini re-enables the power saving mode.
+    if (wlan_config.wifi_power_save) {
+        retval = esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+        if (retval != ESP_OK) {
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "esp_wifi_set_ps(WIFI_PS_MIN_MODEM): Error: "  + std::to_string(retval));
+        }
+        else {
+            LogFile.WriteToFile(ESP_LOG_INFO, TAG, "WiFi power save: enabled (modem sleep)");
+        }
+    }
+    else {
+        retval = esp_wifi_set_ps(WIFI_PS_NONE);
+        if (retval != ESP_OK) {
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "esp_wifi_set_ps(WIFI_PS_NONE): Error: "  + std::to_string(retval));
+        }
+        else {
+            LogFile.WriteToFile(ESP_LOG_INFO, TAG, "WiFi power save: disabled");
+        }
+    }
+    retval = ESP_OK;
+
     if (!wlan_config.hostname.empty())
     {
         retval = esp_netif_set_hostname(my_sta, wlan_config.hostname.c_str());
