@@ -1,0 +1,30 @@
+##################################################
+# Performance profile (env: esp32cam-fast)
+#
+# CPU frequency: 240 MHz instead of the default 160 MHz.
+# Note: higher clock speeds increase power consumption and heat.
+#
+# The image processing and TFLite components are built with -O2 in every
+# environment (see their CMakeLists.txt), so this profile only changes the
+# CPU frequency.
+#
+# PSRAM at 80 MHz is NOT enabled here:
+# On the classic ESP32, CONFIG_SPIRAM_SPEED_80M additionally requires
+# CONFIG_ESPTOOLPY_FLASHFREQ_80M (Kconfig dependency), and the flash
+# frequency is fixed by the BOOTLOADER. An OTA update cannot replace the
+# bootloader, so enabling it would brick devices that were flashed over
+# OTA. To use it, a full serial reflash (bootloader + partition table +
+# firmware) is required:
+#
+#   # CONFIG_ESPTOOLPY_FLASHFREQ_40M is not set
+#   CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+#   # CONFIG_SPIRAM_SPEED_40M is not set
+#   CONFIG_SPIRAM_SPEED_80M=y
+#
+# Global -O2 (CONFIG_COMPILER_OPTIMIZATION_PERF) does not fit the 1900k
+# OTA partitions (102% of the app partition).
+##################################################
+
+# CPU frequency: 240 MHz instead of the default 160 MHz
+CONFIG_ESP32_DEFAULT_CPU_FREQ_240=y
+CONFIG_ESP32_DEFAULT_CPU_FREQ_MHZ=240

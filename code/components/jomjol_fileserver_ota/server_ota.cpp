@@ -67,6 +67,16 @@ void task_do_Update_ZIP(void *pvParameter)
         outHtmlOld = "/sdcard/html_old";
         outbin = "/sdcard/firmware";
 
+        /* Abort before anything is modified if the update file itself is missing.
+         * The task has to reboot either way: CheckUpdate() is waiting for the reboot. */
+        struct stat sb;
+        if (stat(_file_name_update.c_str(), &sb) != 0)
+        {
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Update file does not exist: " + _file_name_update + " -> aborting update, keeping the current Web UI!");
+            doRebootOTA();
+            vTaskDelete(NULL);
+        }
+
         /* Remove the old and tmp html folder in case they still exist */
         removeFolder(outHtmlTmp.c_str(), TAG);
         removeFolder(outHtmlOld.c_str(), TAG);
@@ -75,6 +85,15 @@ void task_do_Update_ZIP(void *pvParameter)
         LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Extracting ZIP file " + _file_name_update + "...");
         retfirmware = unzip_firmware(_file_name_update, outHtmlTmp + "/", outHtml + "/", outbin + "/", "/sdcard/", initial_setup);
         LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Files unzipped.");
+
+        /* Abort before the html folder is replaced if the extraction failed, otherwise
+         * the running Web UI would be renamed away and deleted with nothing taking its place. */
+        if (retfirmware == "ERROR")
+        {
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Extracting the ZIP file failed -> aborting update, keeping the current Web UI!");
+            doRebootOTA();
+            vTaskDelete(NULL);
+        }
 
         /* ZIP file got extracted, replace the old html folder with the new one */
         LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Renaming folder " + outHtml + " to " + outHtmlOld + "...");
@@ -364,7 +383,18 @@ esp_err_t handler_ota_update(httpd_req_t *req)
 
         if (httpd_query_key_value(_query, "file", _filename, 100) == ESP_OK)
         {
-            fn.append(_filename);
+            // Accept both a bare filename (as sent by the Web UI) and a full path
+            // (as convenient for scripts). Passing a full path used to produce an
+            // invalid doubled path ("/sdcard/firmware//sdcard/firmware/x.zip"),
+            // which aborted the update extraction and left the html folder destroyed.
+            if (_filename[0] == '/')
+            {
+                fn = std::string(_filename);
+            }
+            else
+            {
+                fn.append(_filename);
+            }
             ESP_LOGD(TAG, "File: %s", fn.c_str());
         }
         if (httpd_query_key_value(_query, "delete", _filename, 100) == ESP_OK)
