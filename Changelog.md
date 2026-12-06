@@ -1,6 +1,8 @@
 # [Unreleased]
 
 ### Core Changes and Bug fixes
+- fix(ota): accept both a bare filename and a full path for the "file" parameter of /ota?task=update. Passing a full path produced an invalid doubled path, silently aborted the extraction and left the Web UI destroyed (critical error 0x10)
+- fix(ota): abort the update before the html folder is replaced when the update file is missing or the extraction fails, instead of destroying the running Web UI
 - perf(wifi): keep the WiFi radio active by default (no modem sleep) so the web interface stays responsive; optional "WIFIPowerSave = true" in wlan.ini re-enables it. With the IDF default (modem sleep) every request had to wait for the next DTIM beacon window, which made small requests take seconds and images load at ~1 KB/s, depending on the AP's DTIM interval.
 - perf(flow): run the flow task on core 1 so it no longer competes with WiFi / MQTT / HTTP on core 0 (web UI used to stall during rounds)
 - perf(cnn): bulk convert the ROI to the float input tensor instead of per-pixel GetPixelColor calls
