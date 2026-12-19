@@ -818,6 +818,13 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
         UpdateNachkommaDecimalShift();
 
         int previous_value = -1;
+        int previous_digit = -1;
+
+        if (PreValueUse && NUMBERS[j]->PreValueOkay && NUMBERS[j]->ContinuousLastDigit) {
+            double digitPlace = pow(10, NUMBERS[j]->DecimalShift);
+            double scaledPreValue = NUMBERS[j]->PreValue / digitPlace;
+            previous_digit = ((long long) floor(scaledPreValue + 0.000001)) % 10;
+        }
 
         if (NUMBERS[j]->analog_roi) {
             NUMBERS[j]->ReturnRawValue = flowAnalog->getReadout(j, NUMBERS[j]->isExtendedResolution);
@@ -841,7 +848,9 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
 
         if (NUMBERS[j]->digit_roi) {
             if (NUMBERS[j]->analog_roi) {
-                NUMBERS[j]->ReturnRawValue = flowDigit->getReadout(j, false, previous_value, NUMBERS[j]->analog_roi->ROI[0]->result_float, NUMBERS[j]->AnalogToDigitTransitionStart, NUMBERS[j]->ContinuousLastDigit) + NUMBERS[j]->ReturnRawValue;
+                NUMBERS[j]->ReturnRawValue = flowDigit->getReadout(j, false, previous_value,
+                    NUMBERS[j]->analog_roi->ROI[0]->result_float, NUMBERS[j]->AnalogToDigitTransitionStart,
+                    NUMBERS[j]->ContinuousLastDigit, previous_digit) + NUMBERS[j]->ReturnRawValue;
             }
             else {
                 NUMBERS[j]->ReturnRawValue = flowDigit->getReadout(j, NUMBERS[j]->isExtendedResolution, previous_value);        // Extended Resolution only if there are no analogue digits

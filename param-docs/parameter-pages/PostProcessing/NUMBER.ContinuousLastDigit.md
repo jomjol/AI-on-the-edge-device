@@ -10,6 +10,11 @@ pointer is between about 9.5 and 0 (usually rejected as `Rate too high`). With t
 is calculated as `digit - pointer / 10`, rounded, which needs no tuning.
 [`AnalogToDigitTransitionStart`](NUMBER.AnalogToDigitTransitionStart) is not used when it is enabled.
 
+When a valid previous value is available, it is also used as hysteresis around the rounding boundary.
+This prevents small, opposing CNN fluctuations of the digit and pointer from producing a temporary
+one-digit jump while still allowing a real transition once the corrected drum position reaches the
+next digit.
+
 !!! Warning
     Only enable it for digits that really turn continuously. For a digit that jumps to the next
     number (even an early or late one) it gives wrong results.

@@ -578,6 +578,33 @@ void test_doFlowPP_ContinuousLastDigit() {
         result = process_doFlow(undertestPost);
         TEST_ASSERT_EQUAL_STRING("171.2417", result.c_str());
         delete undertestPost;
+
+        // Regression from a real water-meter log: without the previous-digit hysteresis,
+        // dig=5.1 and ana1=7.1 produce a false 0.1 m3 rollback (2893.46913).
+        digits = { 2.0, 8.0, 9.0, 3.0, 5.1};
+        analogs = { 7.1, 8.9, 1.39};
+        undertestPost = init_do_flow(analogs, digits, Digit100, false, true, -1);
+        setContinuousLastDigit(undertestPost, true);
+        undertestPost->PreValueUse = true;
+        setPreValue(undertestPost, 2893.56914);
+        (*undertestPost->GetNumbers())[0]->PreValueOkay = true;
+        result = process_doFlow(undertestPost);
+        TEST_ASSERT_EQUAL_STRING("no error", undertestPost->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("2893.56914", result.c_str());
+        delete undertestPost;
+
+        // The same guard also prevents a false +0.1 m3 jump from poisoning PreValue.
+        digits = { 2.0, 8.0, 9.0, 3.0, 2.4};
+        analogs = { 7.1, 9.0, 5.9};
+        undertestPost = init_do_flow(analogs, digits, Digit100, false, true, -1);
+        setContinuousLastDigit(undertestPost, true);
+        undertestPost->PreValueUse = true;
+        setPreValue(undertestPost, 2893.16959);
+        (*undertestPost->GetNumbers())[0]->PreValueOkay = true;
+        result = process_doFlow(undertestPost);
+        TEST_ASSERT_EQUAL_STRING("no error", undertestPost->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("2893.16959", result.c_str());
+        delete undertestPost;
 }
 
 void test_doFlowPP4() {

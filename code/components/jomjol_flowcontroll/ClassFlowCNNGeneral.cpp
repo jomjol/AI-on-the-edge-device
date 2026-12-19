@@ -37,7 +37,9 @@ ClassFlowCNNGeneral::ClassFlowCNNGeneral(ClassFlowAlignment *_flowalign, t_CNNTy
     imagesRetention = 5;
 }
 
-string ClassFlowCNNGeneral::getReadout(int _analog = 0, bool _extendedResolution, int prev, float _before_narrow_Analog, float AnalogToDigitTransitionStart, bool ContinuousLastDigit) {
+string ClassFlowCNNGeneral::getReadout(int _analog, bool _extendedResolution, int prev,
+                                      float _before_narrow_Analog, float AnalogToDigitTransitionStart,
+                                      bool ContinuousLastDigit, int previousDigit) {
     string result = "";    
 
     if (GENERAL[_analog]->ROI.size() == 0) {
@@ -92,7 +94,9 @@ string ClassFlowCNNGeneral::getReadout(int _analog = 0, bool _extendedResolution
             }
             else {
                 if (_before_narrow_Analog >= 0) {
-                    prev = PointerEvalHybridNew(GENERAL[_analog]->ROI[GENERAL[_analog]->ROI.size() - 1]->result_float, _before_narrow_Analog, prev, true, AnalogToDigitTransitionStart, ContinuousLastDigit);
+                    prev = PointerEvalHybridNew(GENERAL[_analog]->ROI[GENERAL[_analog]->ROI.size() - 1]->result_float,
+                                                _before_narrow_Analog, prev, true, AnalogToDigitTransitionStart,
+                                                ContinuousLastDigit, previousDigit);
                 }
                 else {
                     prev = PointerEvalHybridNew(GENERAL[_analog]->ROI[GENERAL[_analog]->ROI.size() - 1]->result_float, prev, prev);
@@ -150,7 +154,9 @@ string ClassFlowCNNGeneral::getReadout(int _analog = 0, bool _extendedResolution
  *
  * @return int the determined number of the current ROI
  */
-int ClassFlowCNNGeneral::PointerEvalHybridNew(float number, float number_of_predecessors, int eval_predecessors, bool Analog_Predecessors, float digitAnalogTransitionStart, bool ContinuousLastDigit) {
+int ClassFlowCNNGeneral::PointerEvalHybridNew(float number, float number_of_predecessors, int eval_predecessors,
+                                              bool Analog_Predecessors, float digitAnalogTransitionStart,
+                                              bool ContinuousLastDigit, int previousDigit) {
     int result;
     int result_after_decimal_point = ((int) floor(number * 10)) % 10;
     int result_before_decimal_point = ((int) floor(number) + 10) % 10;
@@ -170,7 +176,8 @@ int ClassFlowCNNGeneral::PointerEvalHybridNew(float number, float number_of_pred
     }
 
     if (Analog_Predecessors) {
-        result = PointerEvalAnalogToDigitNew(number, number_of_predecessors, eval_predecessors, digitAnalogTransitionStart, ContinuousLastDigit);
+        result = PointerEvalAnalogToDigitNew(number, number_of_predecessors, eval_predecessors,
+                                             digitAnalogTransitionStart, ContinuousLastDigit, previousDigit);
         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "PointerEvalHybridNew - Analog predecessor, evaluation over PointerEvalAnalogNew = " + std::to_string(result) +
                                                     " number: " + std::to_string(number) + " number_of_predecessors = " + std::to_string(number_of_predecessors)+ " eval_predecessors = " + std::to_string(eval_predecessors) + " Digit_Uncertainty = " +  std::to_string(Digit_Uncertainty));
         return result;
@@ -228,7 +235,9 @@ int ClassFlowCNNGeneral::PointerEvalHybridNew(float number, float number_of_pred
     return result;
 }
 
-int ClassFlowCNNGeneral::PointerEvalAnalogToDigitNew(float number, float numeral_preceder,  int eval_predecessors, float AnalogToDigitTransitionStart, bool ContinuousLastDigit) {
+int ClassFlowCNNGeneral::PointerEvalAnalogToDigitNew(float number, float numeral_preceder, int eval_predecessors,
+                                                     float AnalogToDigitTransitionStart, bool ContinuousLastDigit,
+                                                     int previousDigit) {
     int result;
     int result_after_decimal_point = ((int) floor(number * 10)) % 10;
     int result_before_decimal_point = ((int) floor(number) + 10) % 10;
@@ -255,10 +264,33 @@ int ClassFlowCNNGeneral::PointerEvalAnalogToDigitNew(float number, float numeral
             }
         }
 
-        result = ((int) round(number - pointer / 10.0) + 10) % 10;
+        float continuousDigit = number - pointer / 10.0F;
+        result = ((int) round(continuousDigit) + 10) % 10;
+
+        // The two CNN readings can place the corrected drum position just across a rounding boundary.
+        // Keep the previously accepted digit in that uncertainty band. A real drum transition remains
+        // allowed because the corrected position then moves close to the next integer (delta about 1.0).
+        if ((previousDigit >= 0) && (previousDigit <= 9) && (result != previousDigit)) {
+            float normalizedContinuousDigit = fmodf(continuousDigit + 10.0F, 10.0F);
+            float deltaToPreviousDigit = normalizedContinuousDigit - previousDigit;
+
+            if (deltaToPreviousDigit > 5.0F) {
+                deltaToPreviousDigit -= 10.0F;
+            }
+            else if (deltaToPreviousDigit < -5.0F) {
+                deltaToPreviousDigit += 10.0F;
+            }
+
+            constexpr float continuousDigitChangeThreshold = 0.75F;
+            if (fabsf(deltaToPreviousDigit) < continuousDigitChangeThreshold) {
+                result = previousDigit;
+            }
+        }
+
         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "PointerEvalAnalogToDigitNew - Continuous last digit - Result = " + std::to_string(result) +
                                                     " number: " + std::to_string(number) + " numeral_preceder = " + std::to_string(numeral_preceder) +
-                                                    " eval_predecessors = " + std::to_string(eval_predecessors));
+                                                    " eval_predecessors = " + std::to_string(eval_predecessors) +
+                                                    " previousDigit = " + std::to_string(previousDigit));
         return result;
     }
 

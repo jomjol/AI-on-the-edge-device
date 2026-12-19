@@ -146,4 +146,14 @@ void test_analogToDigit_ContinuousLastDigit() {
     // Pointer reads 0.0 but has not passed 0 yet (eval 9): 8.98 - 1.0 => erg=8 (not 9)
     TEST_ASSERT_EQUAL_INT(8,  undertest->PointerEvalAnalogToDigitNew( 8.98, 0.0, 9, 9.2, true));
     TEST_ASSERT_EQUAL_INT(9,  undertest->PointerEvalAnalogToDigitNew( 9.98, 0.1, 9, 9.2, true));
+
+    // Regression: noisy rolling digit and pointer readings must not cross the rounding boundary
+    // while the previously accepted digit is still the physically plausible result.
+    TEST_ASSERT_EQUAL_INT(4, undertest->PointerEvalAnalogToDigitNew(5.1, 7.1, 6, 9.2, true));
+    TEST_ASSERT_EQUAL_INT(5, undertest->PointerEvalAnalogToDigitNew(5.1, 7.1, 6, 9.2, true, 5));
+    TEST_ASSERT_EQUAL_INT(1, undertest->PointerEvalAnalogToDigitNew(2.4, 7.1, 6, 9.2, true, 1));
+
+    // A real transition moves the corrected position close enough to the next integer and is allowed.
+    TEST_ASSERT_EQUAL_INT(6, undertest->PointerEvalAnalogToDigitNew(6.0, 0.1, 0, 9.2, true, 5));
+    TEST_ASSERT_EQUAL_INT(0, undertest->PointerEvalAnalogToDigitNew(0.0, 0.1, 0, 9.2, true, 9));
 }
