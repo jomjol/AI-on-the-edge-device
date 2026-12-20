@@ -281,7 +281,10 @@ int ClassFlowCNNGeneral::PointerEvalAnalogToDigitNew(float number, float numeral
                 deltaToPreviousDigit += 10.0F;
             }
 
-            constexpr float continuousDigitChangeThreshold = 0.75F;
+            // A real transition moves the corrected drum position by about one full digit. Keep the
+            // previous digit until 90% of that movement is visible, which covers the observed combined
+            // CNN error at the 5.x / 8.x boundary without blocking a completed transition.
+            constexpr float continuousDigitChangeThreshold = 0.90F;
             if (fabsf(deltaToPreviousDigit) < continuousDigitChangeThreshold) {
                 result = previousDigit;
             }

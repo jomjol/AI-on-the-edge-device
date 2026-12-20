@@ -593,6 +593,21 @@ void test_doFlowPP_ContinuousLastDigit() {
         TEST_ASSERT_EQUAL_STRING("2893.56914", result.c_str());
         delete undertestPost;
 
+        // More severe combined CNN error observed after the first field test. The corrected drum
+        // position is 4.23; it must stay at the previously accepted digit 5 until the transition
+        // is nearly complete.
+        digits = { 2.0, 8.0, 9.0, 3.0, 5.05};
+        analogs = { 8.2, 4.0, 0.2};
+        undertestPost = init_do_flow(analogs, digits, Digit100, false, false, -1);
+        setContinuousLastDigit(undertestPost, true);
+        undertestPost->PreValueUse = true;
+        setPreValue(undertestPost, 2893.5840);
+        (*undertestPost->GetNumbers())[0]->PreValueOkay = true;
+        result = process_doFlow(undertestPost);
+        TEST_ASSERT_EQUAL_STRING("no error", undertestPost->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("2893.5840", result.c_str());
+        delete undertestPost;
+
         // The same guard also prevents a false +0.1 m3 jump from poisoning PreValue.
         digits = { 2.0, 8.0, 9.0, 3.0, 2.4};
         analogs = { 7.1, 9.0, 5.9};
@@ -604,6 +619,35 @@ void test_doFlowPP_ContinuousLastDigit() {
         result = process_doFlow(undertestPost);
         TEST_ASSERT_EQUAL_STRING("no error", undertestPost->getReadoutError().c_str());
         TEST_ASSERT_EQUAL_STRING("2893.16959", result.c_str());
+        delete undertestPost;
+}
+
+/**
+ * Negative raw values from analog transition ambiguity can be held without creating a missing
+ * output. The feature is opt-in; the default keeps the established Neg. Rate behaviour.
+ */
+void test_doFlowPP_HoldNegativeRates() {
+        std::vector<float> digits = { 2.0, 8.0, 9.0, 3.0, 6.6};
+        std::vector<float> analogs = { 5.7, 3.4, 1.1};
+
+        UnderTestPost* undertestPost = init_do_flow(analogs, digits, Digit100, false, false, -1);
+        undertestPost->PreValueUse = true;
+        setPreValue(undertestPost, 2893.6631);
+        (*undertestPost->GetNumbers())[0]->PreValueOkay = true;
+        std::string result = process_doFlow(undertestPost);
+        TEST_ASSERT_NOT_EQUAL(std::string::npos, undertestPost->getReadoutError().find("Neg. Rate"));
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        delete undertestPost;
+
+        undertestPost = init_do_flow(analogs, digits, Digit100, false, false, -1);
+        undertestPost->PreValueUse = true;
+        setPreValue(undertestPost, 2893.6631);
+        (*undertestPost->GetNumbers())[0]->PreValueOkay = true;
+        setHoldNegativeRates(undertestPost, true);
+        result = process_doFlow(undertestPost);
+        TEST_ASSERT_EQUAL_STRING("no error", undertestPost->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("2893.6631", result.c_str());
+        TEST_ASSERT_EQUAL_STRING("2893.6531", (*undertestPost->GetNumbers())[0]->ReturnRawValue.c_str());
         delete undertestPost;
 }
 

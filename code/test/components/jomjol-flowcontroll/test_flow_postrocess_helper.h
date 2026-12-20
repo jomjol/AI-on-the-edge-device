@@ -113,6 +113,9 @@ void setAnalogdigitTransistionStart(UnderTestPost* _underTestPost, float _analog
  */
 void setAllowNegatives(UnderTestPost* _underTestPost, bool _allowNegatives);
 
+/** Enable holding the last valid value for negative readouts. */
+void setHoldNegativeRates(UnderTestPost* _underTestPost, bool _holdNegativeRates);
+
 /**
  * @brief Set ContinuousLastDigit in testobject
  * 

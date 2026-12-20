@@ -126,6 +126,13 @@ void setAllowNegatives(UnderTestPost* _underTestPost, bool _allowNegatives) {
     
 }
 
+void setHoldNegativeRates(UnderTestPost* _underTestPost, bool _holdNegativeRates) {
+    std::vector<NumberPost*>* NUMBERS = _underTestPost->GetNumbers();
+    for (int _n = 0; _n < (*NUMBERS).size(); ++_n) {
+        (*NUMBERS)[_n]->HoldNegativeRates = _holdNegativeRates;
+    }
+}
+
 void setConsitencyCheck(UnderTestPost* _underTestPost, bool _checkConsistency) {
         if (_checkConsistency) {
         ESP_LOGD(TAG, "checkConsistency=true");
