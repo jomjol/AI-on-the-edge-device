@@ -5,6 +5,7 @@
 #include "string.h"
 #include "esp_log.h"
 #include <esp_timer.h>
+#include "esp_chip_info.h"
 
 #include <iomanip>
 #include <sstream>
@@ -51,6 +52,9 @@ long auto_interval = 0;
 bool autostartIsEnabled = false;
 
 int countRounds = 0;
+// Duration of the last completed round, in milliseconds. Written by the flow task,
+// read by the /metrics handler (aligned 32 bit write, no tearing expected).
+uint32_t lastRoundDurationMs = 0;
 bool isPlannedReboot = false;
 
 static const char *TAG = "MAINCTRL";
@@ -553,6 +557,17 @@ esp_err_t handler_openmetrics(httpd_req_t *req)
 
         // data aquisition round
         response += createMetric(metricNamePrefix + "_rounds_total", "data aquisition rounds since device startup", "counter", std::to_string(countRounds));
+
+        // duration of the last round
+        response += createMetric(metricNamePrefix + "_last_round_duration_seconds", "duration of the last data aquisition round in seconds", "gauge", std::to_string(lastRoundDurationMs / 1000.0));
+
+        // chip info
+        esp_chip_info_t chip_info;
+        esp_chip_info(&chip_info);
+        response += createMetric(metricNamePrefix + "_chip_revision", "silicon revision of the ESP32 chip", "gauge", std::to_string(chip_info.revision));
+
+        // CPU frequency
+        response += createMetric(metricNamePrefix + "_cpu_frequency_mhz", "current CPU frequency in MHz", "gauge", std::to_string(CONFIG_ESP32_DEFAULT_CPU_FREQ_MHZ));
 
         // the response always contains at least the metadata (HELP, TYPE) for the MetricFamily so no length check is needed
         httpd_resp_send(req, response.c_str(), response.length());
@@ -1724,6 +1739,11 @@ void task_autodoFlow(void *pvParameter)
         // WIFI Signal Strength (RSSI) -> Logfile
         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "WIFI Signal (RSSI): " + std::to_string(get_WIFI_RSSI()) + "dBm");
 
+        // Re-assert WiFi power save = off once per round: the driver can silently
+        // fall back to modem sleep after a reconnect, which wedges the radio
+        // (multi-second HTTP latencies) even though the station stays associated.
+        wifi_reapply_power_save();
+
         // Check if time is synchronized (if NTP is configured)
         if (getUseNtp() && !getTimeIsSet())
         {
@@ -1742,6 +1762,7 @@ void task_autodoFlow(void *pvParameter)
 #endif
 
         fr_delta_ms = (esp_timer_get_time() - fr_start) / 1000;
+        lastRoundDurationMs = (uint32_t)fr_delta_ms;
 
         if (auto_interval > fr_delta_ms)
         {
@@ -1770,6 +1791,14 @@ void InitializeFlowTask(void)
     ESP_LOGD(TAG, "getESPHeapInfo: %s", getESPHeapInfo().c_str());
 
     uint32_t stackSize = 16 * 1024;
+    // Keep the flow task on core 0 together with the WiFi / LWIP stack.
+    // Pinning it to core 1 looked like the obvious performance improvement (core 1 was
+    // idle and the web interface stalls during rounds), but on an AI-Thinker ESP32-CAM
+    // (classic ESP32, rev 301) it reliably made the radio die ~10 minutes into
+    // operation and caused a silent crash-reboot after ~90 minutes, while the same
+    // firmware built without the pinning ran stable. Root cause unknown (the panic
+    // backtrace only goes to the serial console), most likely an interaction with the
+    // esp32-camera driver's I2S DMA handling.
     xReturned = xTaskCreatePinnedToCore(&task_autodoFlow, "task_autodoFlow", stackSize, NULL, tskIDLE_PRIORITY + 2, &xHandletask_autodoFlow, 0);
 
     if (xReturned != pdPASS)

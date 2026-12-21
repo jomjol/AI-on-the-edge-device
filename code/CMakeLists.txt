@@ -10,8 +10,13 @@ ADD_CUSTOM_COMMAND(
 
 if(EXISTS "${SDKCONFIG}.defaults")
     if(EXISTS "sdkconfig.defaults")
-        set(SDKCONFIG_DEFAULTS "${SDKCONFIG}.defaults;sdkconfig.defaults")
-        message(STATUS "-- Using defaults: ${SDKCONFIG_DEFAULTS} + sdkconfig.defaults")
+        # kconfgen lets later files override earlier ones, so the environment specific
+        # file has to come last to actually override sdkconfig.defaults (as documented
+        # in platformio.ini). With the reverse order, every option set in both files
+        # silently kept the sdkconfig.defaults value (e.g. SPIRAM_SPEED for the himem
+        # and fast environments).
+        set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;${SDKCONFIG}.defaults")
+        message(STATUS "-- Using defaults: ${SDKCONFIG_DEFAULTS}")
     else()
         set(SDKCONFIG_DEFAULTS "${SDKCONFIG}.defaults")
     endif()

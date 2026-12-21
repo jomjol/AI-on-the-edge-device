@@ -167,25 +167,24 @@ bool CTfLiteClass::LoadInputImageBasis(CImageBasis *rs)
 
     unsigned int w = rs->width;
     unsigned int h = rs->height;
-    unsigned char red, green, blue;
 //    ESP_LOGD(TAG, "Image: %s size: %d x %d\n", _fn.c_str(), w, h);
 
     input_i = 0;
     float* input_data_ptr = (interpreter->input(0))->data.f;
 
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
-            {
-                red = rs->GetPixelColor(x, y, 0);
-                green = rs->GetPixelColor(x, y, 1);
-                blue = rs->GetPixelColor(x, y, 2);
-                *(input_data_ptr) = (float) red;
-                input_data_ptr++;
-                *(input_data_ptr) = (float) green;
-                input_data_ptr++;
-                *(input_data_ptr) = (float) blue;
-                input_data_ptr++;
-            }
+    // Bulk convert RGB888 to the float32 input tensor with a single linear walk.
+    // GetPixelColor() per pixel and channel put three function calls in the inner loop,
+    // which dominated the load time for the ROIs of every round.
+    const uint8_t* src = rs->rgb_image;
+    const unsigned int numPixel = w * h;
+
+    for (unsigned int i = 0; i < numPixel; ++i)
+    {
+        *(input_data_ptr++) = (float) src[0];
+        *(input_data_ptr++) = (float) src[1];
+        *(input_data_ptr++) = (float) src[2];
+        src += rs->channels;
+    }
 
     #ifdef DEBUG_DETAIL_ON 
         LogFile.WriteHeapInfo("CTfLiteClass::LoadInputImageBasis - done");
