@@ -1739,6 +1739,11 @@ void task_autodoFlow(void *pvParameter)
         // WIFI Signal Strength (RSSI) -> Logfile
         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "WIFI Signal (RSSI): " + std::to_string(get_WIFI_RSSI()) + "dBm");
 
+        // Re-assert WiFi power save = off once per round: the driver can silently
+        // fall back to modem sleep after a reconnect, which wedges the radio
+        // (multi-second HTTP latencies) even though the station stays associated.
+        wifi_reapply_power_save();
+
         // Check if time is synchronized (if NTP is configured)
         if (getUseNtp() && !getTimeIsSet())
         {

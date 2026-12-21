@@ -4,7 +4,8 @@
 - fix(ota): accept both a bare filename and a full path for the "file" parameter of /ota?task=update. Passing a full path produced an invalid doubled path, silently aborted the extraction and left the Web UI destroyed (critical error 0x10)
 - fix(ota): abort the update before the html folder is replaced when the update file is missing or the extraction fails, instead of destroying the running Web UI
 - perf(wifi): keep the WiFi radio active by default (no modem sleep) so the web interface stays responsive; optional "WIFIPowerSave = true" in wlan.ini re-enables it. With the IDF default (modem sleep) every request had to wait for the next DTIM beacon window, which made small requests take seconds and images load at ~1 KB/s, depending on the AP's DTIM interval.
-- perf(flow): run the flow task on core 1 so it no longer competes with WiFi / MQTT / HTTP on core 0 (web UI used to stall during rounds)
+- fix(wifi): re-apply the WiFi power-save setting on every (re)connect and once per round. The driver can silently fall back to the default modem sleep after a reconnect, which wedges the radio (multi-second HTTP latencies, ~70 B/s image transfer) even though the station stays associated and RSSI looks fine; observed after ~15 days uptime, recovered by re-asserting WIFI_PS_NONE
+- revert: pinning the flow task to core 1 (kept in git history; a controlled experiment showed the radio wedges were not caused by the pinning but by the power-save fallback / power cable)
 - perf(cnn): bulk convert the ROI to the float input tensor instead of per-pixel GetPixelColor calls
 - perf(build): -O2 for the image processing and TFLite components (firmware is otherwise built with -Os)
 - feat(metrics): expose the ESP32 silicon revision and CPU frequency via /metrics
