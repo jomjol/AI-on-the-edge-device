@@ -13,6 +13,7 @@ std::string* getHostname();
 
 bool getWIFIisConnected();
 void WIFIDestroy();
+void wifi_reapply_power_save(void);
 
 #if (defined WLAN_USE_MESH_ROAMING && defined WLAN_USE_MESH_ROAMING_ACTIVATE_CLIENT_TRIGGERED_QUERIES)
 void wifiRoamingQuery(void);
