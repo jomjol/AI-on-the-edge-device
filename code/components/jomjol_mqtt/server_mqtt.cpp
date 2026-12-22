@@ -2,6 +2,8 @@
 #include <string>
 #include <sstream>
 #include <iomanip>
+#include <cmath>
+#include <algorithm>
 #include <vector>
 
 #include "esp_log.h"
@@ -60,6 +62,24 @@ std::string createNodeId(std::string &topic) {
     return (splitPos == std::string::npos) ? topic : topic.substr(splitPos + 1);
 }
 
+/**
+ * Step of the "Previous Value" number entity: one unit of the last decimal place of the meter
+*/
+std::string getPreValueStep(const std::string &numbersName) {
+    int decimalPlaces = 3;
+
+    for (int i = 0; i < (*NUMBERS).size(); ++i) {
+        if ((*NUMBERS)[i]->name == numbersName) {
+            decimalPlaces = std::max(0, (*NUMBERS)[i]->Nachkomma);
+            break;
+        }
+    }
+
+    std::ostringstream step;
+    step << std::fixed << std::setprecision(decimalPlaces) << std::pow(10.0, -decimalPlaces);
+    return step.str();
+}
+
 bool sendHomeAssistantDiscoveryTopic(std::string group, std::string field,
     std::string name, std::string icon, std::string unit, std::string deviceClass, std::string stateClass, std::string entityCategory,
     int qos) {
@@ -87,6 +107,12 @@ bool sendHomeAssistantDiscoveryTopic(std::string group, std::string field,
     else if (field == "flowstart") { // Special case: Button
         component = "button";
     }
+    else if (field == "prevalue") { // Special case: Number to set the previous value
+        component = "number";
+    }
+    else if (field == "image") { // Special case: Image of the last digitization round
+        component = "image";
+    }
     else {
         component = "sensor";
     }
@@ -109,7 +135,19 @@ bool sendHomeAssistantDiscoveryTopic(std::string group, std::string field,
         "\"name\": \"" + name + "\","  +
         "\"icon\": \"mdi:" + icon + "\",";        
 
-    if (group != "") {
+    if (field == "prevalue") { // Special case: Number, uses the existing <maintopic>/ctrl/set_prevalue handler
+        std::string numbersName = (group != "") ? group : "default";
+        std::string jsonTopic = (group != "") ? ("~/" + group + "/json") : "~/json";
+        payload += "\"command_topic\": \"~/ctrl/set_prevalue\",";
+        payload += "\"command_template\": \"{\\\"numbersname\\\": \\\"" + numbersName + "\\\", \\\"value\\\": {{ value }}}\",";
+        payload += "\"state_topic\": \"" + jsonTopic + "\",";
+        payload += "\"value_template\": \"{{ value_json.pre if value_json.pre is defined and value_json.pre | is_number else 'None' }}\",";
+        payload += "\"min\": 0, \"max\": 999999999, \"step\": " + getPreValueStep(numbersName) + ", \"mode\": \"box\",";
+    }
+    else if (field == "image") { // Special case: Image, Home Assistant fetches the URL published on <maintopic>/image_url
+        payload += "\"url_topic\": \"~/image_url\",";
+    }
+    else if (group != "") {
         if (field == "problem") { // Special case: Binary sensor which is based on error topic
             payload += "\"state_topic\": \"~/" + group + "/error\",";
             payload += "\"value_template\": \"{{ 'OFF' if 'no error' in value else 'ON'}}\",";
@@ -189,6 +227,7 @@ bool MQTThomeassistantDiscovery(int qos) {
     allSendsSuccessed |= sendHomeAssistantDiscoveryTopic("",     "IP",              "IP",                "network-outline",           "",    "",               "",            "diagnostic", qos);
     allSendsSuccessed |= sendHomeAssistantDiscoveryTopic("",     "status",          "Status",            "list-status",               "",    "",               "",            "diagnostic", qos);
     allSendsSuccessed |= sendHomeAssistantDiscoveryTopic("",     "flowstart",       "Manual Flow Start", "timer-play-outline",        "",    "",               "",            "",           qos);
+    allSendsSuccessed |= sendHomeAssistantDiscoveryTopic("",     "image",           "Last Image",        "camera-outline",            "",    "",               "",            "",           qos);
 
 
     for (int i = 0; i < (*NUMBERS).size(); ++i) {
@@ -223,6 +262,7 @@ bool MQTThomeassistantDiscovery(int qos) {
         allSendsSuccessed |= sendHomeAssistantDiscoveryTopic(group,   "timestamp",                  "Timestamp",                            "clock-time-eight-outline",  "",                    "timestamp",       "",                 "diagnostic",     qos);
         allSendsSuccessed |= sendHomeAssistantDiscoveryTopic(group,   "json",                       "JSON",                                 "code-json",                 "",                    "",                "",                 "diagnostic",     qos);
         allSendsSuccessed |= sendHomeAssistantDiscoveryTopic(group,   "problem",                    "Problem",                              "alert-outline",             "",                    "problem",         "",                 "",               qos); // Special binary sensor which is based on error topic
+        allSendsSuccessed |= sendHomeAssistantDiscoveryTopic(group,   "prevalue",                   "Previous Value",                       "counter",                   valueUnit,             "",                "",                 "config",         qos); // Special number which sets the previous value via <maintopic>/ctrl/set_prevalue
     }
 
     LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Successfully published all Homeassistant Discovery MQTT topics");

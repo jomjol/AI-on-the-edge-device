@@ -333,6 +333,11 @@ bool ClassFlowMQTT::doFlow(string zwtime)
             std::string json = flowpostprocessing->getJsonFromNumber(i, "\n");
             success |= MQTTPublish(namenumber + "json", json, qos, SetRetainFlag);
         }
+
+        /* URL of the image of this round (with the ROIs drawn), used by the Homeassistant "Last Image" entity.
+         * The query parameter changes every round so that Homeassistant fetches the new image. */
+        std::string imageUrl = "http://" + *getIPAddress() + "/img_tmp/alg_roi.jpg?t=" + std::to_string((long long)time(NULL));
+        success |= MQTTPublish(maintopic + "/image_url", imageUrl, qos, SetRetainFlag);
     }
     
     /* Disabled because this is no longer a use case */
