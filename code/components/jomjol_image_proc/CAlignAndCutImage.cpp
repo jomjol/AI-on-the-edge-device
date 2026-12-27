@@ -4,6 +4,8 @@
 
 #include <math.h>
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <esp_log.h>
 #include "psram.h"
 
@@ -92,44 +94,87 @@ bool CAlignAndCutImage::Align(RefInfo *_temp1, RefInfo *_temp2)
     return (isSimilar1 && isSimilar2);
 }
 
-void CAlignAndCutImage::CutAndSave(std::string _template1, int x1, int y1, int dx, int dy)
+struct MarkerFileOutput
 {
-    int x2, y2;
+    FILE *file;
+    bool writeFailed = false;
+};
 
-    x2 = x1 + dx;
-    y2 = y1 + dy;
-    x2 = std::min(x2, width - 1);
-    y2 = std::min(y2, height - 1);
+static void write_marker_bytes(void *context, void *data, int size)
+{
+    auto &output = *static_cast<MarkerFileOutput *>(context);
+    if (!output.writeFailed)
+    {
+        output.writeFailed = fwrite(data, 1, size, output.file) != static_cast<size_t>(size);
+    }
+}
 
-    dx = x2 - x1;
-    dy = y2 - y1;
+static bool save_marker(const std::string &path, int width, int height, int channels,
+                        const uint8_t *pixels, bool jpeg, int quality)
+{
+    FILE *file = fopen(path.c_str(), "wb");
+    if (file == nullptr)
+    {
+        return false;
+    }
 
-    int memsize = dx * dy * channels;
-    uint8_t* odata = (unsigned char*) malloc_psram_heap(std::string(TAG) + "->odata", memsize, MALLOC_CAP_SPIRAM);
+    MarkerFileOutput output{file};
+    const int encoded = jpeg
+        ? stbi_write_jpg_to_func(write_marker_bytes, &output, width, height, channels, pixels, quality)
+        : stbi_write_bmp_to_func(write_marker_bytes, &output, width, height, channels, pixels);
+    const int closed = fclose(file);
+    if (encoded == 0 || output.writeFailed || closed != 0)
+    {
+        remove(path.c_str());
+        return false;
+    }
+    return true;
+}
 
-    stbi_uc* p_target;
-    stbi_uc* p_source;
+bool CAlignAndCutImage::CropAndSaveMarker(const std::string &originalPath, const std::string &markerPath,
+                                           int x, int y, int dx, int dy, bool enhance)
+{
+    if (!ImageOkay() || x < 0 || y < 0 || x >= width || y >= height || dx <= 0 || dy <= 0)
+    {
+        return false;
+    }
 
-    RGBImageLock();
-
-    for (int x = x1; x < x2; ++x)
-        for (int y = y1; y < y2; ++y)
-        {
-            p_target = odata + (channels * ((y - y1) * dx + (x - x1)));
-            p_source = rgb_image + (channels * (y * width + x));
-            for (int _channels = 0; _channels < channels; ++_channels)
-                p_target[_channels] = p_source[_channels];
-        }
+    const int cropWidth = std::min(dx, width - x);
+    const int cropHeight = std::min(dy, height - y);
+    const size_t rowBytes = static_cast<size_t>(cropWidth) * channels;
+    const size_t stride = static_cast<size_t>(width) * channels;
+    // The decoded reference is only used for this marker. Reuse its pixel storage.
+    for (int row = 0; row < cropHeight; ++row)
+    {
+        memmove(rgb_image + row * rowBytes, rgb_image + (y + row) * stride + x * channels, rowBytes);
+    }
+    width = cropWidth;
+    height = cropHeight;
 
 #ifdef STBI_ONLY_JPEG
-    stbi_write_jpg(_template1.c_str(), dx, dy, channels, odata, 100);
+    constexpr bool originalJpeg = true;
 #else
-    stbi_write_bmp(_template1.c_str(), dx, dy, channels, odata);
+    constexpr bool originalJpeg = false;
 #endif
-    
-    RGBImageRelease();
-
-    free_psram_heap(std::string(TAG) + "->odata", odata);
+    const std::string type = toUpper(getFileType(markerPath));
+    if (type != "JPG" && (originalJpeg || type != "BMP"))
+    {
+        return false;
+    }
+    if (!save_marker(originalPath, width, height, channels, rgb_image, originalJpeg, 100))
+    {
+        return false;
+    }
+    if (enhance)
+    {
+        Contrast(90);
+    }
+    if (!save_marker(markerPath, width, height, channels, rgb_image, type == "JPG", 90))
+    {
+        remove(originalPath.c_str());
+        return false;
+    }
+    return true;
 }
 
 void CAlignAndCutImage::CutAndSave(int x1, int y1, int dx, int dy, CImageBasis *_target)

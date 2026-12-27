@@ -2,6 +2,8 @@
 #include "ClassLogFile.h"
 
 #include <stdio.h>
+#include <algorithm>
+#include <mutex>
 #include "driver/gpio.h"
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -28,6 +30,8 @@
 
 #include "server_camera.h"
 #include "esp_camera.h"
+#include "img_converters.h"
+#include "esp_heap_caps.h"
 
 #include "driver/ledc.h"
 #include "MainFlowControl.h"
@@ -53,6 +57,15 @@ CCamera Camera;
 camera_controll_config_temp_t CCstatus;
 
 static const char *TAG = "CAM";
+
+static constexpr framesize_t GC2145_FRAME_SIZE = FRAMESIZE_VGA;
+static constexpr int GC2145_XCLK_HZ = 10000000;
+static constexpr uint8_t SOFTWARE_JPEG_QUALITY = 80;
+static constexpr uint8_t SOFTWARE_PREVIEW_QUALITY = 55;
+static constexpr size_t PREVIEW_JPEG_CAPACITY = 24 * 1024;
+static constexpr size_t PREVIEW_JPEG_MIN_CAPACITY = 16 * 1024;
+static constexpr uint8_t SOFTWARE_PREVIEW_MIN_QUALITY = 5;
+static std::mutex gc2145CaptureMutex;
 
 /* Camera live stream */
 #define PART_BOUNDARY "123456789000000000000987654321"
@@ -109,6 +122,7 @@ typedef struct
 {
     httpd_req_t *req;
     size_t len;
+    esp_err_t result;
 } jpg_chunking_t;
 
 CCamera::CCamera(void)
@@ -133,48 +147,59 @@ esp_err_t CCamera::InitCam(void)
     PowerResetCamera();
     vTaskDelay(pdMS_TO_TICKS(200));
 	
-    // initialize the camera
+    CCstatus.CameraInitSuccessful = false;
+    CCstatus.CamSensor_id = 0;
+
     esp_err_t err = esp_camera_init(&camera_config);
+    if (err == ESP_ERR_NOT_SUPPORTED)
+    {
+        // The driver probes the sensor but rejects JPEG for the GC2145.
+        camera_config_t rawConfig = camera_config;
+        rawConfig.pixel_format = PIXFORMAT_RGB565;
+        rawConfig.frame_size = GC2145_FRAME_SIZE;
+        rawConfig.xclk_freq_hz = GC2145_XCLK_HZ;
+        rawConfig.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+        err = esp_camera_init(&rawConfig);
+    }
+
     if (err != ESP_OK)
     {
-        ESP_LOGE(TAG, "Camera Init Failed");
+        ESP_LOGE(TAG, "Camera init failed: %s", esp_err_to_name(err));
         return err;
     }
 
-    CCstatus.CameraInitSuccessful = true;
-
-    // Get a reference to the sensor
     sensor_t *s = esp_camera_sensor_get();
-    if (s != NULL)
+    if (s == NULL)
     {
-        CCstatus.CamSensor_id = s->id.PID;
-
-        // Dump camera module, warn for unsupported modules.
-        switch (CCstatus.CamSensor_id)
-        {
-        case OV2640_PID:
-            ESP_LOGI(TAG, "OV2640 camera module detected");
-            break;
-        case OV3660_PID:
-            ESP_LOGI(TAG, "OV3660 camera module detected");
-            break;
-        case OV5640_PID:
-            ESP_LOGI(TAG, "OV5640 camera module detected");
-            break;
-        default:
-            ESP_LOGE(TAG, "Camera module is unknown and not properly supported!");
-            CCstatus.CameraInitSuccessful = false;
-        }
-    }
-
-    if (CCstatus.CameraInitSuccessful)
-    {
-        return ESP_OK;
-    }
-    else
-    {
+        esp_camera_deinit();
         return ESP_FAIL;
     }
+
+    switch (s->id.PID)
+    {
+    case OV2640_PID:
+        ESP_LOGI(TAG, "OV2640 camera module detected");
+        break;
+    case OV3660_PID:
+        ESP_LOGI(TAG, "OV3660 camera module detected");
+        break;
+    case OV5640_PID:
+        ESP_LOGI(TAG, "OV5640 camera module detected");
+        break;
+    case GC2145_PID:
+        ESP_LOGI(TAG, "GC2145 camera module detected (RGB565)");
+        break;
+    default:
+        ESP_LOGE(TAG, "Unsupported camera sensor PID=0x%x", s->id.PID);
+        esp_camera_deinit();
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
+    CCstatus.CamSensor_id = s->id.PID;
+    CCstatus.ImageFrameSize = static_cast<framesize_t>(s->status.framesize);
+    SetImageWidthHeightFromResolution(CCstatus.ImageFrameSize);
+    CCstatus.CameraInitSuccessful = true;
+    return ESP_OK;
 }
 
 bool CCamera::testCamera(void)
@@ -245,6 +270,13 @@ esp_err_t CCamera::setSensorDatenFromCCstatus(void)
 
     if (s != NULL)
     {
+        if (s->id.PID == GC2145_PID)
+        {
+            s->set_hmirror(s, CCstatus.ImageHmirror);
+            s->set_vflip(s, CCstatus.ImageVflip);
+            return ESP_OK;
+        }
+
         s->set_framesize(s, CCstatus.ImageFrameSize);
 		
         // s->set_contrast(s, CCstatus.ImageContrast);     // -2 to 2
@@ -567,6 +599,14 @@ void CCamera::SetZoomSize(bool zoomEnabled, int zoomOffsetX, int zoomOffsetY, in
 
 void CCamera::SetQualityZoomSize(int qual, framesize_t resol, bool zoomEnabled, int zoomOffsetX, int zoomOffsetY, int imageSize, int imageVflip)
 {
+    if (CCstatus.CamSensor_id == GC2145_PID)
+    {
+        // The driver allocates a fixed-size DMA transfer for uncompressed frames.
+        CCstatus.ImageFrameSize = GC2145_FRAME_SIZE;
+        SetImageWidthHeightFromResolution(GC2145_FRAME_SIZE);
+        return;
+    }
+
     sensor_t *s = esp_camera_sensor_get();
 
     // OV2640 has no lower limit on jpeg quality
@@ -611,23 +651,38 @@ void CCamera::SetCamWindow(sensor_t *s, int frameSizeX, int frameSizeY, int xOff
     }
 }
 
-static size_t jpg_encode_stream(void *arg, size_t index, const void *data, size_t len)
+static size_t jpg_encode_stream(void *arg, size_t, const void *data, size_t len)
 {
-    jpg_chunking_t *j = (jpg_chunking_t *)arg;
-
-    if (!index)
-    {
-        j->len = 0;
-    }
-
-    if (httpd_resp_send_chunk(j->req, (const char *)data, len) != ESP_OK)
+    auto &chunk = *static_cast<jpg_chunking_t *>(arg);
+    if (len == 0 || chunk.result != ESP_OK)
     {
         return 0;
     }
-
-    j->len += len;
-
+    chunk.result = httpd_resp_send_chunk(chunk.req, static_cast<const char *>(data), len);
+    if (chunk.result != ESP_OK)
+    {
+        return 0;
+    }
+    chunk.len += len;
     return len;
+}
+
+struct JpegFileOutput
+{
+    FILE *file;
+    bool writeFailed = false;
+};
+
+static size_t write_jpeg_to_file(void *arg, size_t, const void *data, size_t len)
+{
+    auto &output = *static_cast<JpegFileOutput *>(arg);
+    if (len == 0 || output.writeFailed)
+    {
+        return 0;
+    }
+    const size_t written = fwrite(data, 1, len, output.file);
+    output.writeFailed = written != len;
+    return written;
 }
 
 esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
@@ -636,6 +691,16 @@ esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
     LogFile.WriteHeapInfo("CaptureToBasisImage - Start");
 #endif
 
+    if (_Image == NULL || _Image->rgb_image == NULL)
+    {
+        return ESP_ERR_NO_MEM;
+    }
+    const bool gc2145 = CCstatus.CamSensor_id == GC2145_PID;
+    std::unique_lock<std::mutex> capture(gc2145CaptureMutex, std::defer_lock);
+    if (gc2145)
+    {
+        capture.lock();
+    }
     _Image->EmptyImage(); // Delete previous stored raw image -> black image
 
     LEDOnOff(true); // Status-LED on
@@ -660,6 +725,11 @@ esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
         LEDOnOff(false);   // Status-LED off
         LightOnOff(false); // Flash-LED off
 
+        if (gc2145)
+        {
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "GC2145 measurement capture timed out");
+            return ESP_ERR_TIMEOUT;
+        }
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "is not working anymore (CaptureToBasisImage) - most probably caused "
                                                 "by a hardware problem (instablility, ...). System will reboot.");
         doReboot();
@@ -667,75 +737,71 @@ esp_err_t CCamera::CaptureToBasisImage(CImageBasis *_Image, int delay)
         return ESP_FAIL;
     }
 
-    if (CCstatus.DemoMode)
+    // A demo frame borrows JPEG bytes without changing the driver's raw buffer.
+    camera_fb_t image = *fb;
+    if (CCstatus.DemoMode && loadNextDemoImage(&image))
     {
-        // Use images stored on SD-Card instead of camera image
-        /* Replace Framebuffer with image from SD-Card */
-        loadNextDemoImage(fb);
+        image.format = PIXFORMAT_JPEG;
     }
 
-    CImageBasis *tmpImage = new CImageBasis("tmpImage");
-
-    if (tmpImage)
+    esp_err_t result = ESP_FAIL;
+    if (image.format == PIXFORMAT_RGB565)
     {
-        tmpImage->LoadFromMemory(fb->buf, fb->len);
+        const size_t pixelCount = image.width * image.height;
+        if (image.width == _Image->width && image.height == _Image->height &&
+            _Image->channels == 3 && image.len == 2 * pixelCount)
+        {
+            const uint8_t *src = image.buf;
+            uint8_t *dst = _Image->rgb_image;
+            for (size_t i = 0; i < pixelCount; ++i)
+            {
+                // The camera delivers the high byte first. CImageBasis stores RGB.
+                const uint8_t high = *src++;
+                const uint8_t low = *src++;
+                const uint8_t red = high >> 3;
+                const uint8_t green = ((high & 0x07) << 3) | (low >> 5);
+                const uint8_t blue = low & 0x1f;
+                *dst++ = (red << 3) | (red >> 2);
+                *dst++ = (green << 2) | (green >> 4);
+                *dst++ = (blue << 3) | (blue >> 2);
+            }
+            result = ESP_OK;
+        }
     }
-    else
+    else if (image.format == PIXFORMAT_JPEG)
     {
-        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToBasisImage: Can't allocate tmpImage");
+        CImageBasis decoded("tmpImage");
+        decoded.LoadFromMemory(image.buf, image.len);
+        if (decoded.rgb_image != NULL && decoded.width == _Image->width &&
+            decoded.height == _Image->height && _Image->channels == 3)
+        {
+            memcpy(_Image->rgb_image, decoded.rgb_image, 3 * decoded.width * decoded.height);
+            result = ESP_OK;
+        }
     }
 
     esp_camera_fb_return(fb);
-
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("CaptureToBasisImage - After fb_get");
-#endif
-
-    LEDOnOff(false); // Status-LED off
-
+    LEDOnOff(false);
     if (delay > 0)
     {
-        LightOnOff(false); // Flash-LED off
+        LightOnOff(false);
     }
 
-    //    TickType_t xDelay = 1000 / portTICK_PERIOD_MS;
-    //    vTaskDelay( xDelay );  // wait for power to recover
-
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("CaptureToBasisImage - After LoadFromMemory");
-#endif
-
-    if (tmpImage == NULL)
+    if (result != ESP_OK)
     {
-        return ESP_OK;
+        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToBasisImage: Invalid frame format, size or data");
     }
-
-    int channels = 3;
-    int width = CCstatus.ImageWidth;
-    int height = CCstatus.ImageHeight;
-
-#ifdef DEBUG_DETAIL_ON
-    std::string _zw = "Targetimage: " + std::to_string((int)_Image->rgb_image) + " Size: " + std::to_string(_Image->width) + ", " + std::to_string(_Image->height);
-    _zw = _zw + " tmpImage: " + std::to_string((int)tmpImage->rgb_image) + " Size: " + std::to_string(tmpImage->width) + ", " + std::to_string(tmpImage->height);
-    LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, _zw);
-#endif
-
-    // Both images are packed RGB888 with the same dimensions: copy the whole frame at once
-    // (the former per-pixel, column-by-column loop took ~2 s on an ESP32-CAM)
-    memcpy(_Image->rgb_image, tmpImage->rgb_image, width * height * channels);
-
-    delete tmpImage;
-
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("CaptureToBasisImage - Done");
-#endif
-
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t CCamera::CaptureToFile(std::string nm, int delay)
 {
     string ftype;
+    std::unique_lock<std::mutex> capture(gc2145CaptureMutex, std::defer_lock);
+    if (CCstatus.CamSensor_id == GC2145_PID)
+    {
+        capture.lock();
+    }
 
     LEDOnOff(true); // Status-LED on
 
@@ -779,53 +845,63 @@ esp_err_t CCamera::CaptureToFile(std::string nm, int delay)
     ESP_LOGD(TAG, "Filetype: %s", ftype.c_str());
 #endif
 
-    uint8_t *buf = NULL;
+    uint8_t *converted = NULL;
+    const uint8_t *buf = NULL;
     size_t buf_len = 0;
-    bool converted = false;
-
-    if (ftype.compare("BMP") == 0)
+    if (ftype == "BMP")
     {
-        frame2bmp(fb, &buf, &buf_len);
-        converted = true;
+        if (frame2bmp(fb, &converted, &buf_len))
+        {
+            buf = converted;
+        }
+    }
+    else if (ftype == "JPG")
+    {
+        if (fb->format == PIXFORMAT_JPEG)
+        {
+            buf = fb->buf;
+            buf_len = fb->len;
+        }
     }
 
-    if (ftype.compare("JPG") == 0)
+    esp_err_t result = ESP_FAIL;
+    if (ftype == "JPG" && fb->format == PIXFORMAT_RGB565)
     {
-        if (fb->format != PIXFORMAT_JPEG)
+        FILE *fp = fopen(nm.c_str(), "wb");
+        if (fp != NULL)
         {
-            bool jpeg_converted = frame2jpg(fb, CCstatus.ImageQuality, &buf, &buf_len);
-            converted = true;
-
-            if (!jpeg_converted)
+            JpegFileOutput output{fp};
+            const bool encoded = frame2jpg_cb(fb, SOFTWARE_JPEG_QUALITY, write_jpeg_to_file, &output);
+            const int closeResult = fclose(fp);
+            if (encoded && !output.writeFailed && closeResult == 0)
             {
-                ESP_LOGE(TAG, "JPEG compression failed");
+                result = ESP_OK;
+            }
+            else
+            {
+                remove(nm.c_str());
             }
         }
-        else
+    }
+    else if (buf != NULL)
+    {
+        FILE *fp = fopen(nm.c_str(), "wb");
+        if (fp != NULL)
         {
-            buf_len = fb->len;
-            buf = fb->buf;
+            const size_t written = fwrite(buf, 1, buf_len, fp);
+            const int closeResult = fclose(fp);
+            if (written == buf_len && closeResult == 0)
+            {
+                result = ESP_OK;
+            }
         }
     }
-
-    FILE *fp = fopen(nm.c_str(), "wb");
-
-    if (fp == NULL)
+    if (result != ESP_OK)
     {
-        // If an error occurs during the file creation
-        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToFile: Failed to open file " + nm);
-    }
-    else
-    {
-        fwrite(buf, sizeof(uint8_t), buf_len, fp);
-        fclose(fp);
+        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToFile: Could not encode or save " + nm);
     }
 
-    if (converted)
-    {
-        free(buf);
-    }
-
+    free(converted);
     esp_camera_fb_return(fb);
 
     if (delay > 0)
@@ -833,7 +909,7 @@ esp_err_t CCamera::CaptureToFile(std::string nm, int delay)
         LightOnOff(false); // Flash-LED off
     }
 
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t CCamera::CaptureToHTTP(httpd_req_t *req, int delay)
@@ -841,6 +917,11 @@ esp_err_t CCamera::CaptureToHTTP(httpd_req_t *req, int delay)
     esp_err_t res = ESP_OK;
     size_t fb_len = 0;
     int64_t fr_start = esp_timer_get_time();
+    std::unique_lock<std::mutex> capture(gc2145CaptureMutex, std::defer_lock);
+    if (CCstatus.CamSensor_id == GC2145_PID)
+    {
+        capture.lock();
+    }
 
     LEDOnOff(true); // Status-LED on
 
@@ -877,28 +958,26 @@ esp_err_t CCamera::CaptureToHTTP(httpd_req_t *req, int delay)
 
     if (res == ESP_OK)
     {
-        if (CCstatus.DemoMode)
+        camera_fb_t image = *fb;
+        if (CCstatus.DemoMode && loadNextDemoImage(&image))
         {
-            // Use images stored on SD-Card instead of camera image
-            LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Using Demo image!");
-            /* Replace Framebuffer with image from SD-Card */
-            loadNextDemoImage(fb);
+            image.format = PIXFORMAT_JPEG;
+        }
 
-            res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
+        if (image.format == PIXFORMAT_JPEG)
+        {
+            fb_len = image.len;
+            res = httpd_resp_send(req, (const char *)image.buf, image.len);
         }
         else
         {
-            if (fb->format == PIXFORMAT_JPEG)
+            jpg_chunking_t chunk{req, 0, ESP_OK};
+            const bool encoded = frame2jpg_cb(&image, SOFTWARE_JPEG_QUALITY, jpg_encode_stream, &chunk);
+            fb_len = chunk.len;
+            res = chunk.result;
+            if (res == ESP_OK)
             {
-                fb_len = fb->len;
-                res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
-            }
-            else
-            {
-                jpg_chunking_t jchunk = {req, 0};
-                res = frame2jpg_cb(fb, 80, jpg_encode_stream, &jchunk) ? ESP_OK : ESP_FAIL;
-                httpd_resp_send_chunk(req, NULL, 0);
-                fb_len = jchunk.len;
+                res = encoded ? httpd_resp_send_chunk(req, NULL, 0) : ESP_FAIL;
             }
         }
     }
@@ -916,93 +995,168 @@ esp_err_t CCamera::CaptureToHTTP(httpd_req_t *req, int delay)
     return res;
 }
 
+struct PreviewJpeg
+{
+    uint8_t *data;
+    size_t capacity;
+    size_t len = 0;
+    bool overflow = false;
+};
+
+static size_t store_preview_jpeg(void *arg, size_t, const void *data, size_t len)
+{
+    auto &jpeg = *static_cast<PreviewJpeg *>(arg);
+    if (len == 0 || jpeg.overflow)
+    {
+        return 0;
+    }
+    if (len > jpeg.capacity - jpeg.len)
+    {
+        jpeg.overflow = true;
+        return 0;
+    }
+    memcpy(jpeg.data + jpeg.len, data, len);
+    jpeg.len += len;
+    return len;
+}
+
+static esp_err_t send_preview_frame(httpd_req_t *req, const uint8_t *data, size_t len)
+{
+    char header[64];
+    const int headerLength = snprintf(header, sizeof(header), _STREAM_PART, static_cast<unsigned>(len));
+    esp_err_t result = httpd_resp_send_chunk(req, header, headerLength);
+    if (result == ESP_OK)
+    {
+        result = httpd_resp_send_chunk(req, reinterpret_cast<const char *>(data), len);
+    }
+    if (result == ESP_OK)
+    {
+        result = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
+    }
+    return result;
+}
+
 esp_err_t CCamera::CaptureToStream(httpd_req_t *req, bool FlashlightOn)
 {
-    esp_err_t res = ESP_OK;
-    size_t fb_len = 0;
-    int64_t fr_start;
-    char *part_buf[64];
-
-    // wenn die Kameraeinstellungen durch Erstellen eines neuen Referenzbildes verändert wurden, müssen sie neu gesetzt werden
-    if (CFstatus.changedCameraSettings)
+    const bool softwarePreview = CCstatus.CamSensor_id == GC2145_PID;
     {
-        Camera.setSensorDatenFromCCstatus(); // CCstatus >>> Kamera
-        Camera.SetQualityZoomSize(CCstatus.ImageQuality, CCstatus.ImageFrameSize, CCstatus.ImageZoomEnabled, CCstatus.ImageZoomOffsetX, CCstatus.ImageZoomOffsetY, CCstatus.ImageZoomSize, CCstatus.ImageVflip);
-        Camera.LedIntensity = CCstatus.ImageLedIntensity;
-        CFstatus.changedCameraSettings = false;
+        std::unique_lock<std::mutex> capture(gc2145CaptureMutex, std::defer_lock);
+        if (softwarePreview)
+        {
+            capture.lock();
+        }
+        if (CFstatus.changedCameraSettings)
+        {
+            setSensorDatenFromCCstatus();
+            SetQualityZoomSize(CCstatus.ImageQuality, CCstatus.ImageFrameSize, CCstatus.ImageZoomEnabled, CCstatus.ImageZoomOffsetX, CCstatus.ImageZoomOffsetY, CCstatus.ImageZoomSize, CCstatus.ImageVflip);
+            LedIntensity = CCstatus.ImageLedIntensity;
+            CFstatus.changedCameraSettings = false;
+        }
+    }
+
+    size_t capacity = PREVIEW_JPEG_CAPACITY;
+    uint8_t *previewBuffer = nullptr;
+    if (softwarePreview)
+    {
+        previewBuffer = static_cast<uint8_t *>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (previewBuffer == nullptr)
+        {
+            capacity = PREVIEW_JPEG_MIN_CAPACITY;
+            previewBuffer = static_cast<uint8_t *>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        }
+        if (previewBuffer == nullptr)
+        {
+            return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Preview buffer unavailable");
+        }
     }
 
     LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Live stream started");
-
-    if (FlashlightOn)
+    if (FlashlightOn && !softwarePreview)
     {
-        LEDOnOff(true);   // Status-LED on
-        LightOnOff(true); // Flash-LED on
+        LEDOnOff(true);
+        LightOnOff(true);
     }
 
-    // httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");  //stream is blocking web interface, only serving to local
-
-    httpd_resp_set_type(req, _STREAM_CONTENT_TYPE);
-    httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
-
-    while (1)
+    esp_err_t result = httpd_resp_set_type(req, _STREAM_CONTENT_TYPE);
+    if (result == ESP_OK)
     {
-        fr_start = esp_timer_get_time();
-        camera_fb_t *fb = esp_camera_fb_get();
-        esp_camera_fb_return(fb);
-        fb = esp_camera_fb_get();
+        result = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
+    }
 
-        if (!fb)
+    bool firstFrame = true;
+    uint8_t quality = SOFTWARE_PREVIEW_QUALITY;
+    while (result == ESP_OK)
+    {
+        const int64_t started = esp_timer_get_time();
+        std::unique_lock<std::mutex> capture(gc2145CaptureMutex, std::defer_lock);
+        if (softwarePreview && !capture.try_lock())
+        {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
+        if (FlashlightOn && softwarePreview)
+        {
+            LightOnOff(true);
+        }
+        if (firstFrame || !softwarePreview || FlashlightOn)
+        {
+            esp_camera_fb_return(esp_camera_fb_get());
+        }
+        camera_fb_t *fb = esp_camera_fb_get();
+        if (FlashlightOn && softwarePreview)
+        {
+            LightOnOff(false);
+        }
+        if (fb == nullptr)
         {
             LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CaptureToStream: Camera framebuffer not available");
+            result = ESP_FAIL;
             break;
         }
-
-        fb_len = fb->len;
-
-        if (res == ESP_OK)
+        firstFrame = false;
+        if (softwarePreview)
         {
-            size_t hlen = snprintf((char *)part_buf, sizeof(part_buf), _STREAM_PART, fb_len);
-            res = httpd_resp_send_chunk(req, (const char *)part_buf, hlen);
+            PreviewJpeg jpeg{previewBuffer, capacity};
+            const bool encoded = frame2jpg_cb(fb, quality, store_preview_jpeg, &jpeg);
+            esp_camera_fb_return(fb);
+            capture.unlock();
+
+            if (encoded && !jpeg.overflow && jpeg.len > 0)
+            {
+                result = send_preview_frame(req, jpeg.data, jpeg.len);
+            }
+            else if (jpeg.overflow && quality > SOFTWARE_PREVIEW_MIN_QUALITY)
+            {
+                // Drop this frame and encode the next one only once at a lower quality.
+                quality = std::max<int>(SOFTWARE_PREVIEW_MIN_QUALITY, quality - 10);
+            }
+            else
+            {
+                LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "GC2145 preview JPEG could not be encoded within the buffer");
+                result = ESP_FAIL;
+            }
+        }
+        else
+        {
+            result = send_preview_frame(req, fb->buf, fb->len);
+            esp_camera_fb_return(fb);
         }
 
-        if (res == ESP_OK)
+        const int64_t frameMs = (esp_timer_get_time() - started) / 1000;
+        if (result == ESP_OK && frameMs < CAM_LIVESTREAM_REFRESHRATE)
         {
-            res = httpd_resp_send_chunk(req, (const char *)fb->buf, fb_len);
-        }
-
-        if (res == ESP_OK)
-        {
-            res = httpd_resp_send_chunk(req, _STREAM_BOUNDARY, strlen(_STREAM_BOUNDARY));
-        }
-
-        esp_camera_fb_return(fb);
-
-        int64_t fr_end = esp_timer_get_time();
-        ESP_LOGD(TAG, "JPG: %dKB %dms", (int)(fb_len / 1024), (int)((fr_end - fr_start) / 1000));
-
-        if (res != ESP_OK)
-        {
-            // Exit loop, e.g. also when closing the webpage
-            break;
-        }
-
-        int64_t fr_delta_ms = (fr_end - fr_start) / 1000;
-
-        if (CAM_LIVESTREAM_REFRESHRATE > fr_delta_ms)
-        {
-            const TickType_t xDelay = (CAM_LIVESTREAM_REFRESHRATE - fr_delta_ms) / portTICK_PERIOD_MS;
-            ESP_LOGD(TAG, "Stream: sleep for: %ldms", (long)xDelay * 10);
-            vTaskDelay(xDelay);
+            vTaskDelay(pdMS_TO_TICKS(CAM_LIVESTREAM_REFRESHRATE - frameMs));
         }
     }
 
-    LEDOnOff(false);   // Status-LED off
-    LightOnOff(false); // Flash-LED off
-
+    free(previewBuffer);
+    if (!softwarePreview)
+    {
+        LEDOnOff(false);
+        LightOnOff(false);
+    }
     LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Live stream stopped");
-
-    return res;
+    return result;
 }
 
 void CCamera::LightOnOff(bool status)

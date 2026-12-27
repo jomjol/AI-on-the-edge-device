@@ -26,6 +26,7 @@ extern "C" {
 
 #include "server_help.h"
 #include "MainFlowControl.h"
+#include "ClassControllCamera.h"
 #include "basic_auth.h"
 #include "../../include/defines.h"
 
@@ -399,6 +400,7 @@ bool ClassFlowControll::doFlow(string time)
     bool result = true;
     std::string zw_time;
     int repeat = 0;
+    bool gc2145CaptureFailed = false;
     int qos = 1;
 
     #ifdef DEBUG_DETAIL_ON 
@@ -428,6 +430,12 @@ bool ClassFlowControll::doFlow(string time)
         #endif
 
         if (!FlowControll[i]->doFlow(time)) {
+            if (CCstatus.CamSensor_id == GC2145_PID && FlowControll[i] == flowtakeimage) {
+                LogFile.WriteToFile(ESP_LOG_WARN, TAG, "GC2145 capture failed, discarding this measurement round");
+                gc2145CaptureFailed = true;
+                result = false;
+                break;
+            }
             repeat++;
             LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Fehler im vorheriger Schritt - wird zum " + to_string(repeat) + ". Mal wiederholt");
             if (i) { i -= 1; }   // vPrevious step must be repeated (probably take pictures)
@@ -448,7 +456,8 @@ bool ClassFlowControll::doFlow(string time)
     }
 
     zw_time = getCurrentTimeString("%H:%M:%S");
-    setStatus("Flow finished", std::string("Flow finished (") + zw_time + ")");
+    const char *completion = gc2145CaptureFailed ? "Take Image failed" : "Flow finished";
+    setStatus("Flow finished", std::string(completion) + " (" + zw_time + ")");
     //LogFile.WriteToFile(ESP_LOG_INFO, TAG, aktstatusWithTime);
     #ifdef ENABLE_MQTT
         MQTTPublish(mqttServer_getMainTopic() + "/" + "status", aktstatus, qos, false);
@@ -776,7 +785,7 @@ esp_err_t ClassFlowControll::GetJPGStream(std::string _fn, httpd_req_t *req)
                 */
             }
             else if (status.find("Take Image") != -1) {
-                if (flowalignment && flowalignment->AlgROI) {
+                if (flowalignment) {
                     std::string filename = "/sdcard/html/Flowstate_take_image.jpg";
                     result = send_file(req, filename);
                     /*
@@ -817,9 +826,8 @@ esp_err_t ClassFlowControll::GetJPGStream(std::string _fn, httpd_req_t *req)
                 }
             }
             else {
-                if (flowalignment && flowalignment->AlgROI) {
-                    httpd_resp_set_type(req, "image/jpeg");
-                    result = httpd_resp_send(req, (const char *)flowalignment->AlgROI->data, flowalignment->AlgROI->size);
+                if (flowalignment && flowalignment->SendRoiImage(req, result)) {
+                    return result;
                 }
                 else {
                     LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "ClassFlowControll::GetJPGStream: alg_roi.jpg cannot be served -> alg.jpg is going to be served!");

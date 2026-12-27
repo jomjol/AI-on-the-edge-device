@@ -169,7 +169,8 @@ bool ClassFlowWebhook::doFlow(string zwtime)
         bool numbersWithError = WebhookPublish(flowpostprocessing->GetNumbers());
 
         #ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
-            if ((WebhookUploadImg == 1 || (WebhookUploadImg != 0 && numbersWithError)) && flowAlignment && flowAlignment->AlgROI) {
+            if ((WebhookUploadImg == 1 || (WebhookUploadImg != 0 && numbersWithError)) &&
+                flowAlignment && flowAlignment->AlgROI && flowAlignment->AlgROI->size > 0) {
                 WebhookUploadPic(flowAlignment->AlgROI);
             }
         #endif

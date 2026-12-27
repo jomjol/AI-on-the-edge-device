@@ -2,13 +2,20 @@
 #include "../../include/defines.h"
 #include "psram.h"
 
+#include <atomic>
+#include <cstddef>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
 static const char* TAG = "PSRAM";
 
 using namespace std;
 
 
 void *shared_region = NULL;
-uint32_t allocatedBytesForSTBI = 0;
+static constexpr size_t sharedCapacity = TENSOR_ARENA_SIZE + MAX_MODEL_SIZE;
+static size_t allocatedBytesForSTBI = 0;
+static std::atomic<TaskHandle_t> stbiArenaOnlyTask{nullptr};
 std::string sharedMemoryInUseFor = "";
 
 
@@ -34,7 +41,10 @@ bool reserve_psram_shared_region(void) {
 /*******************************************************************
  * Memory used in Take Image (STBI)
  *******************************************************************/
-bool psram_init_shared_memory_for_take_image_step(void) {
+bool psram_init_shared_memory_for_take_image_step(bool shareSmallStbiAllocations) {
+    if (shared_region == nullptr) {
+        return false;
+    }
     if (sharedMemoryInUseFor != "") {
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Shared memory in PSRAM already in use for " + sharedMemoryInUseFor + "!");
         return false;
@@ -43,6 +53,7 @@ bool psram_init_shared_memory_for_take_image_step(void) {
     LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Init shared memory for step 'Take Image' (STBI buffers)");
     allocatedBytesForSTBI = 0;
     sharedMemoryInUseFor = "TakeImage";
+    stbiArenaOnlyTask = shareSmallStbiAllocations ? xTaskGetCurrentTaskHandle() : nullptr;
 
     return true;
 }
@@ -50,29 +61,35 @@ bool psram_init_shared_memory_for_take_image_step(void) {
 
 void psram_deinit_shared_memory_for_take_image_step(void) {
     LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Deinit shared memory for step 'Take Image' (STBI buffers)");
+    stbiArenaOnlyTask = nullptr;
     allocatedBytesForSTBI = 0;
     sharedMemoryInUseFor = "";
 }
 
 
 void *psram_reserve_shared_stbi_memory(size_t size) {
-    /* Only large buffers should be placed in the shared PSRAM 
-     * If we also place all smaller STBI buffers here, we get artefacts for some reasons. */
-    if (size >= 100000) {
-        if ((allocatedBytesForSTBI + size) > TENSOR_ARENA_SIZE + MAX_MODEL_SIZE) { // Check if it still fits in the shared region
-            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Shared memory in PSRAM too small (STBI) to fit additional " + 
-                    std::to_string(size) + " bytes! Available: " + std::to_string(TENSOR_ARENA_SIZE + MAX_MODEL_SIZE - allocatedBytesForSTBI) + " bytes!");
-
-            return NULL;
-        }
-        
-        LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Allocating memory (" + std::to_string(size) + " bytes) for STBI (use shared memory in PSRAM)...");
-        allocatedBytesForSTBI += size;
-        return (uint8_t *)shared_region + allocatedBytesForSTBI - size;
-    }
-    else { // Normal PSRAM
+    // Alignment marker editing uses the reserved region for the entire decode.
+    // The usual JPEG path keeps its existing split between the heap and the arena.
+    const TaskHandle_t arenaOwner = stbiArenaOnlyTask;
+    const bool useShared = arenaOwner != nullptr ? arenaOwner == xTaskGetCurrentTaskHandle() : size >= 100000;
+    if (!useShared) {
         return malloc_psram_heap("STBI", size, MALLOC_CAP_SPIRAM);
     }
+    if (shared_region == nullptr) {
+        return nullptr;
+    }
+
+    constexpr size_t alignment = alignof(std::max_align_t);
+    const uintptr_t base = reinterpret_cast<uintptr_t>(shared_region);
+    const uintptr_t aligned = (base + allocatedBytesForSTBI + alignment - 1) & ~(alignment - 1);
+    const size_t offset = aligned - base;
+    if (offset > sharedCapacity || size > sharedCapacity - offset) {
+        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Shared PSRAM region exhausted for STBI allocation of " + std::to_string(size) + " bytes");
+        return nullptr;
+    }
+
+    allocatedBytesForSTBI = offset + size;
+    return reinterpret_cast<void *>(aligned);
 }
 
 
@@ -85,12 +102,16 @@ void *psram_reallocate_shared_stbi_memory(void *ptr, size_t newsize) {
 
 
 void psram_free_shared_stbi_memory(void *p) {
-    if ((p >= shared_region) && (p <= ((uint8_t *)shared_region + allocatedBytesForSTBI))) { // was allocated inside the shared memory
-        LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Part of shared memory used for STBI (PSRAM, part of shared memory) is free again");
+    if (p == nullptr) {
+        return;
     }
-    else { // Normal PSRAM
-        free_psram_heap("STBI", p);
+    const uintptr_t address = reinterpret_cast<uintptr_t>(p);
+    const uintptr_t base = reinterpret_cast<uintptr_t>(shared_region);
+    if (shared_region != nullptr && address >= base && address - base < sharedCapacity) {
+        // The entire decode arena is reclaimed when its scope ends.
+        return;
     }
+    free_psram_heap("STBI", p);
 }
 
 

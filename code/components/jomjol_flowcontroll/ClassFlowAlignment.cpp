@@ -10,6 +10,8 @@
 #include "psram.h"
 #include "../../include/defines.h"
 
+#include <new>
+
 static const char *TAG = "ALIGN";
 
 // #define DEBUG_DETAIL_ON
@@ -28,7 +30,7 @@ void ClassFlowAlignment::SetInitialParameter(void)
     ImageBasis = NULL;
     ImageTMP = NULL;
 #ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
-    AlgROI = (ImageData *)malloc_psram_heap(std::string(TAG) + "->AlgROI", sizeof(ImageData), MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    AllocateRoiImage();
 #endif
     previousElement = NULL;
     disabled = false;
@@ -167,21 +169,37 @@ string ClassFlowAlignment::getHTMLSingleStep(string host)
     return result;
 }
 
+#ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
+void ClassFlowAlignment::AllocateRoiImage()
+{
+    // Reserve the shared HTTP preview before allocating temporary alignment images.
+    void *storage = malloc_psram_heap(std::string(TAG) + "->AlgROI", sizeof(ImageData), MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    AlgROI = storage ? new (storage) ImageData : nullptr;
+}
+
+bool ClassFlowAlignment::SendRoiImage(httpd_req_t *req, esp_err_t &result)
+{
+    std::lock_guard<std::mutex> lock(roiImageMutex);
+    if (!AlgROI || AlgROI->size == 0) {
+        return false;
+    }
+    httpd_resp_set_type(req, "image/jpeg");
+    result = httpd_resp_send(req, reinterpret_cast<const char *>(AlgROI->data), AlgROI->size);
+    return true;
+}
+#endif
+
 bool ClassFlowAlignment::doFlow(string time)
 {
 #ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
-    // AlgROI needs to be allocated before ImageTMP to avoid heap fragmentation
-    if (!AlgROI)  {
-        AlgROI = (ImageData *)heap_caps_realloc(AlgROI, sizeof(ImageData), MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
-
+    {
+        std::lock_guard<std::mutex> lock(roiImageMutex);
         if (!AlgROI) {
-            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Can't allocate AlgROI");
-            LogFile.WriteHeapInfo("ClassFlowAlignment-doFlow");
+            AllocateRoiImage();
         }
-    }
-
-    if (AlgROI) {
-        ImageBasis->writeToMemoryAsJPG((ImageData *)AlgROI, 90);
+        if (AlgROI) {
+            ImageBasis->writeToMemoryAsJPG(AlgROI, 90);
+        }
     }
 #endif
 
@@ -245,7 +263,8 @@ bool ClassFlowAlignment::doFlow(string time)
 
         flowctrl.DigitDrawROI(ImageTMP);
         flowctrl.AnalogDrawROI(ImageTMP);
-        ImageTMP->writeToMemoryAsJPG((ImageData *)AlgROI, 90);
+        std::lock_guard<std::mutex> lock(roiImageMutex);
+        ImageTMP->writeToMemoryAsJPG(AlgROI, 90);
     }
 #endif
 

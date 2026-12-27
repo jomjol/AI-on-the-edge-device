@@ -19,9 +19,6 @@ using namespace std;
 
 static const char *TAG = "C IMG BASIS";
 
-bool jpgFileTooLarge = false;   // JPG creation verfication
-
-
 //#define DEBUG_DETAIL_ON
 
 
@@ -61,57 +58,51 @@ uint8_t * CImageBasis::RGBImageGet()
 }
 
 
-void writejpghelp(void *context, void *data, int size)
+struct JpgMemoryOutput
 {
-//    ESP_LOGD(TAG, "Size all: %d, size %d", ((ImageData*)context)->size, size);
-    ImageData* _zw = (ImageData*) context;
-    uint8_t *voidstart = _zw->data;
-    uint8_t *datastart = (uint8_t*) data;
-    
-    if ((_zw->size < MAX_JPG_SIZE)) {   // Abort copy to prevent buffer overflow
-        voidstart += _zw->size;
+    ImageData &image;
+    bool overflow = false;
+};
 
-        for (int i = 0; i < size; ++i)
-            *(voidstart + i) = *(datastart + i);
+static void writeJpgToMemory(void *context, void *data, int size)
+{
+    auto &output = *static_cast<JpgMemoryOutput *>(context);
+    if (output.overflow || static_cast<size_t>(size) > sizeof(output.image.data) - output.image.size) {
+        output.overflow = true;
+        return;
+    }
 
-        _zw->size += size;
-    }
-    else {
-        jpgFileTooLarge = true;
-    }
+    memcpy(output.image.data + output.image.size, data, size);
+    output.image.size += size;
 }
 
 
 ImageData* CImageBasis::writeToMemoryAsJPG(const int quality)
 {
-    ImageData* ii = new ImageData;
-
-    RGBImageLock();
-    stbi_write_jpg_to_func(writejpghelp, ii, width, height, channels, rgb_image, quality);
-    RGBImageRelease();
-
-    if (jpgFileTooLarge) {
-        jpgFileTooLarge = false;
-        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "writeToMemoryAsJPG: Creation aborted! JPG size > preallocated buffer: " + std::to_string(MAX_JPG_SIZE));
-    }
-    return ii;
+    auto *image = new ImageData;
+    writeToMemoryAsJPG(image, quality);
+    return image;
 }
 
 
-void CImageBasis::writeToMemoryAsJPG(ImageData* i, const int quality)
+void CImageBasis::writeToMemoryAsJPG(ImageData *image, const int quality)
 {
-    ImageData* ii = new ImageData;
-    
-    RGBImageLock();
-    stbi_write_jpg_to_func(writejpghelp, ii, width, height, channels, rgb_image, quality);
+    image->size = 0;
+    const uint8_t *pixels = RGBImageLock();
+    if (!pixels) {
+        return;
+    }
+
+    JpgMemoryOutput output{*image};
+    const int encoded = stbi_write_jpg_to_func(writeJpgToMemory, &output, width, height, channels, pixels, quality);
     RGBImageRelease();
 
-    if (jpgFileTooLarge) {
-        jpgFileTooLarge = false;
+    if (!encoded || output.overflow) {
+        image->size = 0;
+    }
+    if (output.overflow) {
         LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "writeToMemoryAsJPG: Creation aborted! JPG size > preallocated buffer: " + std::to_string(MAX_JPG_SIZE));
     }
-    memCopy((uint8_t*) ii, (uint8_t*) i, sizeof(ImageData));
-    delete ii;
 }
 
 
@@ -567,6 +558,9 @@ CImageBasis::CImageBasis(string _name, std::string _image)
     name = _name;
     islocked = false;
     channels = 3;
+    width = 0;
+    height = 0;
+    bpp = 0;
     externalImage = false;
     filename = _image;
 
@@ -584,7 +578,7 @@ CImageBasis::CImageBasis(string _name, std::string _image)
     rgb_image = stbi_load(_image.c_str(), &width, &height, &bpp, channels);
 
     if (rgb_image == NULL) {
-        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CImageBasis-image: Failed to load " + _image + "! Is it corrupted?");
+        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "CImageBasis-image: Failed to load " + _image + " (" + (stbi_failure_reason() ? stbi_failure_reason() : "unknown error") + ")");
         LogFile.WriteHeapInfo("CImageBasis-image");
         RGBImageRelease();
         return;
@@ -668,9 +662,8 @@ CImageBasis::~CImageBasis()
             psram_free_shared_temp_image_memory();
         }
         else { // All other images are much smaller and can go into the normal PSRAM region
-            //stbi_image_free(rgb_image);
             if (memsize == 0) {
-                LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Not freeing (" + name + " as there was never PSRAM allocated for it)");
+                stbi_image_free(rgb_image);
             }
             else {
                 free_psram_heap(std::string(TAG) + "->CImageBasis (" + name + ", " + to_string(memsize) + ")", rgb_image);
@@ -682,25 +675,29 @@ CImageBasis::~CImageBasis()
 }
 
 
-void CImageBasis::SaveToFile(std::string _imageout)
+bool CImageBasis::SaveToFile(std::string _imageout)
 {
-    string typ = getFileType(_imageout);
+    if (!ImageOkay()) {
+        return false;
+    }
 
+    const string typ = toUpper(getFileType(_imageout));
     RGBImageLock();
 
-    if ((typ == "jpg") || (typ == "JPG"))       // CAUTION PROBLEMATIC IN ESP32
-    {
-        stbi_write_jpg(_imageout.c_str(), width, height, channels, rgb_image, 0);
+    bool saved = false;
+    if (typ == "JPG") {
+        saved = stbi_write_jpg(_imageout.c_str(), width, height, channels, rgb_image, 0) != 0;
     }
- 
 #ifndef STBI_ONLY_JPEG
-    if ((typ == "bmp") || (typ == "BMP"))
-    {
-        stbi_write_bmp(_imageout.c_str(), width, height, channels, rgb_image);
+    else if (typ == "BMP") {
+        saved = stbi_write_bmp(_imageout.c_str(), width, height, channels, rgb_image) != 0;
     }
 #endif
+
     RGBImageRelease();
+    return saved;
 }
+
 
 
 void CImageBasis::Resize(int _new_dx, int _new_dy)

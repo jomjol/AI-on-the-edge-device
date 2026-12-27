@@ -7,6 +7,7 @@
 #include <esp_timer.h>
 
 #include <iomanip>
+#include <mutex>
 #include <sstream>
 
 #include "../../include/defines.h"
@@ -54,6 +55,8 @@ int countRounds = 0;
 bool isPlannedReboot = false;
 
 static const char *TAG = "MAINCTRL";
+// The GC2145 marker decode borrows the same PSRAM arena as a measurement round.
+static std::mutex gc2145MarkerMutex;
 
 // #define DEBUG_DETAIL_ON
 
@@ -138,6 +141,11 @@ void doInit(void)
 
 bool doflow(void)
 {
+    std::unique_lock<std::mutex> arena(gc2145MarkerMutex, std::defer_lock);
+    if (CCstatus.CamSensor_id == GC2145_PID)
+    {
+        arena.lock();
+    }
     std::string zw_time = getCurrentTimeString(LOGFILE_TIME_FORMAT);
     ESP_LOGD(TAG, "doflow - start %s", zw_time.c_str());
     flowisrunning = true;
@@ -261,6 +269,13 @@ esp_err_t setCFstatusToCam(void)
 
     if (s != NULL)
     {
+        if (s->id.PID == GC2145_PID)
+        {
+            s->set_hmirror(s, CFstatus.ImageHmirror);
+            s->set_vflip(s, CFstatus.ImageVflip);
+            return ESP_OK;
+        }
+
         s->set_framesize(s, CFstatus.ImageFrameSize);
 
         // s->set_contrast(s, CFstatus.ImageContrast);     // -2 to 2
@@ -403,13 +418,13 @@ esp_err_t handler_stream(httpd_req_t *req)
         }
     }
 
-    Camera.CaptureToStream(req, flashlightOn);
+    const esp_err_t result = Camera.CaptureToStream(req, flashlightOn);
 
 #ifdef DEBUG_DETAIL_ON
     LogFile.WriteHeapInfo("handler_stream - Done");
 #endif
 
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t handler_flow_start(httpd_req_t *req)
@@ -873,15 +888,20 @@ esp_err_t handler_editflow(httpd_req_t *req)
 
     if (_task.compare("cutref") == 0)
     {
-        std::string in, out, zw;
         int x = 0, y = 0, dx = 20, dy = 20;
         bool enhance = false;
 
-        httpd_query_key_value(_query, "in", _valuechar, 30);
-        in = std::string(_valuechar);
+        if (httpd_query_key_value(_query, "in", _valuechar, 30) != ESP_OK || _valuechar[0] == '\0')
+        {
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing reference image path");
+        }
+        const std::string in = std::string("/sdcard") + _valuechar;
 
-        httpd_query_key_value(_query, "out", _valuechar, 30);
-        out = std::string(_valuechar);
+        if (httpd_query_key_value(_query, "out", _valuechar, 30) != ESP_OK || _valuechar[0] == '\0')
+        {
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing marker image path");
+        }
+        const std::string out = std::string("/sdcard") + _valuechar;
 
         httpd_query_key_value(_query, "x", _valuechar, 30);
         std::string _x = std::string(_valuechar);
@@ -930,40 +950,34 @@ esp_err_t handler_editflow(httpd_req_t *req)
             }
         }
 
-        in = "/sdcard" + in;
-        out = "/sdcard" + out;
-
-        std::string out2 = out.substr(0, out.length() - 4) + "_org.jpg";
-
-        if ((flowctrl.SetupModeActive || (flowctrl.getActStatus() == std::string("Flow finished"))) && psram_init_shared_memory_for_take_image_step())
-        {
-            LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Taking image for Alignment Mark Update...");
-
-            CAlignAndCutImage *caic = new CAlignAndCutImage("cutref", in);
-            caic->CutAndSave(out2, x, y, dx, dy);
-            delete caic;
-
-            CImageBasis *cim = new CImageBasis("cutref", out2);
-
-            if (enhance)
-            {
-                cim->Contrast(90);
-            }
-
-            cim->SaveToFile(out);
-            delete cim;
-
-            psram_deinit_shared_memory_for_take_image_step();
-            zw = "CutImage Done";
-        }
-        else
-        {
-            LogFile.WriteToFile(ESP_LOG_WARN, TAG, std::string("Taking image for Alignment Mark not possible while device") + " is busy with a round (Current State: '" + flowctrl.getActStatus() + "')!");
-            zw = "Device Busy";
-        }
-
         httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-        httpd_resp_send(req, zw.c_str(), zw.length());
+        std::unique_lock<std::mutex> arena(gc2145MarkerMutex, std::defer_lock);
+        if ((CCstatus.CamSensor_id == GC2145_PID && !arena.try_lock()) ||
+            (!flowctrl.SetupModeActive && flowctrl.getActStatus() != "Flow finished") ||
+            !psram_init_shared_memory_for_take_image_step(true))
+        {
+            LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Alignment marker update deferred (Current State: '" + flowctrl.getActStatus() + "')");
+            return httpd_resp_sendstr(req, "Device Busy");
+        }
+
+        LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Updating alignment marker...");
+        const std::string originalPath = out.substr(0, out.length() - 4) + "_org.jpg";
+        bool saved;
+        {
+            CAlignAndCutImage reference("cutref", in);
+            saved = reference.CropAndSaveMarker(originalPath, out, x, y, dx, dy, enhance);
+        }
+        psram_deinit_shared_memory_for_take_image_step();
+        if (arena.owns_lock())
+        {
+            arena.unlock();
+        }
+        if (!saved)
+        {
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Alignment marker update failed for " + in + " (output " + out + ")");
+            return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not create alignment marker");
+        }
+        return httpd_resp_sendstr(req, "CutImage Done");
     }
 
     // wird beim Erstellen eines neuen Referenzbildes aufgerufen
