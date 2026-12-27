@@ -16,6 +16,7 @@
 #include <netdb.h>
 
 #include "MainFlowControl.h"
+#include "ClassControllCamera.h"
 #include "esp_log.h"
 #include "basic_auth.h"
 #include "esp_chip_info.h"
@@ -87,6 +88,10 @@ esp_err_t info_get_handler(httpd_req_t *req)
     {
         httpd_resp_sendstr(req, getHTMLversion().c_str());
         return ESP_OK;        
+    }
+    else if (_task.compare("CameraSensor") == 0)
+    {
+        return httpd_resp_sendstr(req, CCstatus.CamSensor_id == GC2145_PID ? "GC2145" : "");
     }
     else if (_task.compare("Hostname") == 0)
     {

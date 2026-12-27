@@ -1,3 +1,56 @@
+document.addEventListener("DOMContentLoaded", () => {
+    if (document.getElementById("TakeImage_CamHmirror_value1")) {
+        showSupportedCameraControls(getDomainname());
+    }
+}, { once: true });
+
+async function showSupportedCameraControls(domain) {
+    try {
+        const response = await fetch(domain + "/info?type=CameraSensor", { cache: "no-store" });
+        if (!response.ok || (await response.text()).trim() !== "GC2145") {
+            return;
+        }
+    } catch (error) {
+        return;
+    }
+
+    const unsupportedCells = new Set();
+    const rows = new Set();
+    for (const control of document.querySelectorAll('[id^="TakeImage_Cam"][id$="_value1"]')) {
+        if (control.id === "TakeImage_CamHmirror_value1" || control.id === "TakeImage_CamVflip_value1") {
+            continue;
+        }
+        const cell = control.closest("td");
+        if (cell) {
+            unsupportedCells.add(cell.previousElementSibling);
+            unsupportedCells.add(cell);
+            unsupportedCells.add(cell.nextElementSibling);
+            rows.add(cell.parentElement);
+        }
+    }
+
+    for (const row of rows) {
+        if (Array.from(row.cells).every(cell => unsupportedCells.has(cell))) {
+            row.style.setProperty("display", "none", "important");
+            // Expert mode updates inline display, so remove these rows from its selector.
+            row.classList.remove("expert");
+        } else {
+            for (const cell of row.cells) {
+                if (unsupportedCells.has(cell)) {
+                    cell.style.visibility = "hidden";
+                }
+            }
+        }
+    }
+
+    const mirror = document.getElementById("TakeImage_CamHmirror_value1");
+    if (mirror) {
+        const note = document.createElement("p");
+        note.textContent = "The GC2145 uses 640 x 480 pixels. JPEG quality is managed by the firmware.";
+        mirror.closest("table").before(note);
+    }
+}
+
 function SaveConfigToServer(_domainname){
      // leere Zeilen am Ende löschen
      var zw = config_split.length - 1;

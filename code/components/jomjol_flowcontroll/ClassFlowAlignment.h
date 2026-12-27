@@ -8,6 +8,7 @@
 #include "CAlignAndCutImage.h"
 #include "CFindTemplate.h"
 
+#include <mutex>
 #include <string>
 
 using namespace std;
@@ -29,11 +30,16 @@ protected:
     void SetInitialParameter(void);
     bool LoadReferenceAlignmentValues(void);
     void SaveReferenceAlignmentValues();
+#ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
+    std::mutex roiImageMutex;
+    void AllocateRoiImage();
+#endif
 
 public:
     CImageBasis *ImageBasis, *ImageTMP;
 #ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
     ImageData *AlgROI;
+    bool SendRoiImage(httpd_req_t *req, esp_err_t &result);
 #endif
 
     ClassFlowAlignment(std::vector<ClassFlow *> *lfc);

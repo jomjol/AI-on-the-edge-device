@@ -88,7 +88,7 @@ class CImageBasis
 
         ~CImageBasis();
 
-        void SaveToFile(std::string _imageout);
+        bool SaveToFile(std::string _imageout);
 };
 
 

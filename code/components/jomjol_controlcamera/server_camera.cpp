@@ -263,6 +263,10 @@ esp_err_t handler_capture_save_to_file(httpd_req_t *req)
 
         esp_err_t result;
         result = Camera.CaptureToFile(fn, delay);
+        if (CCstatus.CamSensor_id == GC2145_PID && result != ESP_OK)
+        {
+            return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save camera image");
+        }
 
         const char *resp_str = (const char *)fn.c_str();
         httpd_resp_send(req, resp_str, strlen(resp_str));
