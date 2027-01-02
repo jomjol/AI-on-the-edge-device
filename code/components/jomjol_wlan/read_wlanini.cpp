@@ -167,6 +167,14 @@ int LoadWlanFromFile(std::string fn)
                 LogFile.WriteToFile(ESP_LOG_INFO, TAG, "HTTP_PASSWORD: XXXXXXXX");
                 #endif
             }
+            else if ((splitted.size() > 1) && (toUpper(splitted[0]) == "WIFIPOWERSAVE")){
+                tmp = trim(splitted[1]);
+                if ((tmp[0] == '"') && (tmp[tmp.length()-1] == '"')){
+                    tmp = tmp.substr(1, tmp.length()-2);
+                }
+                wlan_config.wifi_power_save = (toUpper(tmp) == "TRUE") || (tmp == "1");
+                LogFile.WriteToFile(ESP_LOG_INFO, TAG, "WIFIPowerSave: " + std::string(wlan_config.wifi_power_save ? "true" : "false"));
+            }
 
             #if (defined WLAN_USE_ROAMING_BY_SCANNING || (defined WLAN_USE_MESH_ROAMING && defined WLAN_USE_MESH_ROAMING_ACTIVATE_CLIENT_TRIGGERED_QUERIES))
             else if ((splitted.size() > 1) && (toUpper(splitted[0]) == "RSSITHRESHOLD")){

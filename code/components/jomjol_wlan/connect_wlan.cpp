@@ -439,6 +439,39 @@ std::string* getSSID()
 }
 
 
+// The IDF default is modem sleep (WIFI_PS_MIN_MODEM): the radio only wakes up
+// at every DTIM beacon window, so every request has to wait for the next
+// window. On access points with a long DTIM interval this makes the web
+// interface crawl (seconds for small files, ~1 KB/s for images). These
+// devices run on mains power, so keep the radio active by default.
+// "WIFIPowerSave = true" in wlan.ini re-enables the power saving mode.
+// NOTE: the setting is re-applied on every (re)connect and once per round,
+// because the driver can silently fall back to the default modem sleep
+// after a reconnect, which wedges the link (multi-second latencies) even
+// though the station stays associated.
+static void apply_wifi_power_save(void)
+{
+    esp_err_t retval;
+    if (wlan_config.wifi_power_save) {
+        retval = esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+        if (retval != ESP_OK) {
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "esp_wifi_set_ps(WIFI_PS_MIN_MODEM): Error: "  + std::to_string(retval));
+        }
+    }
+    else {
+        retval = esp_wifi_set_ps(WIFI_PS_NONE);
+        if (retval != ESP_OK) {
+            LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "esp_wifi_set_ps(WIFI_PS_NONE): Error: "  + std::to_string(retval));
+        }
+    }
+}
+
+void wifi_reapply_power_save(void)
+{
+    apply_wifi_power_save();
+}
+
+
 static void event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data)
 {
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) 
@@ -487,9 +520,10 @@ static void event_handler(void* arg, esp_event_base_t event_base, int32_t event_
 			vTaskDelay(5000 / portTICK_PERIOD_MS); // Delay between the reconnections
 		}
 	}	
-	else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) 
+	else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED)
 	{
-        LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Connected to: " + wlan_config.ssid + ", RSSI: " + 
+        apply_wifi_power_save(); // driver may have reset PS to modem sleep during reconnect
+        LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Connected to: " + wlan_config.ssid + ", RSSI: " +
 												std::to_string(get_WIFI_RSSI()));
 
 		#ifdef WLAN_USE_MESH_ROAMING	
@@ -501,10 +535,11 @@ static void event_handler(void* arg, esp_event_base_t event_base, int32_t event_
 			
 		#endif //WLAN_USE_MESH_ROAMING
 	}	
-	else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) 
+	else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP)
 	{
         WIFIConnected = true;
 		WIFIReconnectCnt = 0;
+        apply_wifi_power_save(); // keep the radio active after (re)association
 
 		ip_event_got_ip_t* event = (ip_event_got_ip_t*) event_data;
         wlan_config.ipaddress = std::string(ip4addr_ntoa((const ip4_addr*) &event->ip_info.ip));
@@ -650,6 +685,21 @@ esp_err_t wifi_init_sta(void)
 		LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "esp_wifi_start: Error: "  + std::to_string(retval));
 		return retval;
 	}
+
+    // The IDF default is modem sleep (WIFI_PS_MIN_MODEM): the radio only wakes up
+    // at every DTIM beacon window, so every request has to wait for the next
+    // window. On access points with a long DTIM interval this makes the web
+    // interface crawl (seconds for small files, ~1 KB/s for images). These
+    // devices run on mains power, so keep the radio active by default.
+    // "WIFIPowerSave = true" in wlan.ini re-enables the power saving mode.
+    apply_wifi_power_save();
+    if (wlan_config.wifi_power_save) {
+        LogFile.WriteToFile(ESP_LOG_INFO, TAG, "WiFi power save: enabled (modem sleep)");
+    }
+    else {
+        LogFile.WriteToFile(ESP_LOG_INFO, TAG, "WiFi power save: disabled");
+    }
+    retval = ESP_OK;
 
     if (!wlan_config.hostname.empty())
     {
